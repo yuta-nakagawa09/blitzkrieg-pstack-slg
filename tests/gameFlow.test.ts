@@ -83,6 +83,12 @@ describe('game flow, capture, economy, air fuel, and AI', () => {
     };
     gs = endTurn(gs, () => 0.1);
     gs = endTurn(gs, () => 0.1);
+    const survivor = gs.units.find((u) => u.specId === 'ger_bf109');
+    expect(survivor).toBeDefined();
+    expect(survivor?.fuel).toBe(1);
+
+    gs = endTurn(gs, () => 0.1);
+    gs = endTurn(gs, () => 0.1);
     expect(gs.units.some((u) => u.specId === 'ger_bf109')).toBe(false);
   });
 

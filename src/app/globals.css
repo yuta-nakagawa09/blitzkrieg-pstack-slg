@@ -767,6 +767,48 @@ body {
   padding: 1px 6px;
 }
 
+.fuel-warn-tag {
+  display: inline-flex;
+  align-items: center;
+  background: #4a1924;
+  border: 1px solid #f06584;
+  color: #ffd0db;
+  font-size: 10px;
+  font-weight: 800;
+  padding: 1px 6px;
+}
+
+.merge-preview-card {
+  border-color: #34d399;
+  background: #142a22;
+}
+
+.merge-preview-main {
+  font-size: 14px;
+  font-weight: 800;
+  color: #d1fae5;
+  margin-bottom: 4px;
+}
+
+.merge-preview-note {
+  font-size: 11px;
+  color: #a7f3d0;
+}
+
+.merge-preview-note.overflow {
+  color: #fde68a;
+}
+
+.cmd-btn.merge-btn {
+  background: #1b4d38;
+  border-color: #34d399;
+  color: #ecfdf5;
+}
+
+.cmd-btn.merge-btn:hover:not(:disabled) {
+  background: #236348;
+}
+
 .capture-tip {
   margin-top: 6px;
   padding: 4px 6px;

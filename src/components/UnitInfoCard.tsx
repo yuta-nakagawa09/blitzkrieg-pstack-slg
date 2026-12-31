@@ -27,6 +27,7 @@ export function UnitInfoCard({
   const evolveTarget = spec.evolveTo ? getUnitSpec(spec.evolveTo) : null;
   const showNoMoveFireTag =
     spec.weapons.length > 0 && (isLongRangeUnit(spec) || !canUnitFireAfterMove(spec));
+  const airFuelLow = spec.domain === "air" && unit.fuel <= Math.ceil(spec.maxFuel * 0.3);
 
   return (
     <div className={`card panel-box ${variant === "hovered" ? "hovered-unit-card" : ""}`}>
@@ -56,6 +57,7 @@ export function UnitInfoCard({
         ) : null}
         {spec.canCapture ? <span className="capture-capable-tag">拠点占領可</span> : null}
         {showNoMoveFireTag ? <span className="no-move-fire-tag">移動後攻撃不可</span> : null}
+        {airFuelLow ? <span className="fuel-warn-tag">燃料警戒</span> : null}
       </div>
       <div className="bar-row">
         <span className="bar-lbl">戦力</span>

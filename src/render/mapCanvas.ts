@@ -11,6 +11,7 @@ export interface MapViewState {
   hoveredHex: HexCoord | null;
   reachable: Map<string, ReachableNode>;
   attackableUids: Set<string>;
+  mergeableUids: Set<string>;
   selectedFacility: HexCoord | null;
   capturableReachableKeys: Set<string>;
   canCaptureSelectedTile: boolean;
@@ -625,6 +626,28 @@ export class MapCanvasRenderer {
         ctx.fillRect(x - 2, y + r * 0.65 - 9, 4, 9);
         ctx.fillRect(x - r * 0.65, y - 2, 9, 4);
         ctx.fillRect(x + r * 0.65 - 9, y - 2, 9, 4);
+      }
+
+      if (view.mergeableUids.has(unit.uid)) {
+        this.traceHex(x, y, r - 2.5);
+        ctx.strokeStyle = `rgba(52, 211, 153, ${0.7 + pulse * 0.3})`;
+        ctx.lineWidth = 3;
+        ctx.stroke();
+
+        const bw = 34;
+        const bh = 14;
+        const bx = x - bw / 2;
+        const by = y - r * 0.72;
+        ctx.fillStyle = '#143d2c';
+        ctx.fillRect(bx, by, bw, bh);
+        ctx.strokeStyle = '#34d399';
+        ctx.lineWidth = 1.2;
+        ctx.strokeRect(bx, by, bw, bh);
+        ctx.fillStyle = '#d1fae5';
+        ctx.font = 'bold 10px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('合流', x, by + bh / 2 + 0.5);
       }
     }
 

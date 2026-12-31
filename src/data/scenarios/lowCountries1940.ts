@@ -23,7 +23,7 @@ export const SCENARIO_LOW_COUNTRIES: ScenarioDef = {
   tileRows: [
     //0123456789012345
     '..f..w....w..ff.', // row 0
-    '.f...w..f.w...f.', // row 1
+    '.f...w.Af.w...f.', // row 1
     'A..r.b.rc.b..r.A', // row 2
     '.rFrrr..r..rrF..', // row 3
     '.r..cw.fr.wc.r..', // row 4
@@ -32,7 +32,7 @@ export const SCENARIO_LOW_COUNTRIES: ScenarioDef = {
     '.r..cw..f..w.r..', // row 7
     '.rF.rr..c..rrF..', // row 8
     '..f..w.rb.w..f..', // row 9
-    '....fw....wf....', // row 10
+    'A...fw.A..wf...A', // row 10
     '.....w....w.....', // row 11
   ],
   owners: [
@@ -41,6 +41,7 @@ export const SCENARIO_LOW_COUNTRIES: ScenarioDef = {
     { col: 2, row: 3, owner: 'germany' },
     { col: 2, row: 8, owner: 'germany' },
     { col: 0, row: 2, owner: 'germany' },
+    { col: 0, row: 10, owner: 'germany' },
     { col: 4, row: 4, owner: 'germany' },
     { col: 4, row: 7, owner: 'germany' },
     // Allies (East)
@@ -48,6 +49,7 @@ export const SCENARIO_LOW_COUNTRIES: ScenarioDef = {
     { col: 13, row: 3, owner: 'allies' },
     { col: 13, row: 8, owner: 'allies' },
     { col: 15, row: 2, owner: 'allies' },
+    { col: 15, row: 10, owner: 'allies' },
     { col: 11, row: 4, owner: 'allies' },
   ],
   units: [

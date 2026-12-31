@@ -24,15 +24,24 @@ import {
   finalizePendingMove,
   getCapturePreview,
   getFactionIncome,
+  getMergePreview,
   getResuppliableNeighbors,
+  MAX_UNIT_HP,
+  mergeUnits,
   moveUnit,
   produceUnit,
   resupplyAdjacent,
   undoLastMove,
   waitUnit,
 } from "@/engine/gameState";
-import { hexKey } from "@/engine/hex";
-import { computeReachableHexes, getTileAt, getUnitAt } from "@/engine/movement";
+import { hexDistance, hexKey } from "@/engine/hex";
+import {
+  computeMergeableTargets,
+  computeReachableHexes,
+  getTileAt,
+  getUnitAt,
+  type MergeTargetNode,
+} from "@/engine/movement";
 import type { CombatResult, GameState, HexCoord, ScenarioDef, UnitInstance } from "@/engine/types";
 import { isUnitVisibleTo } from "@/engine/visibility";
 import { resolveModalVisibility } from "@/lib/modal-visibility";
@@ -90,6 +99,7 @@ export function BlitzkriegGame() {
     hoveredHex: HexCoord | null;
     reachable: ReturnType<typeof computeReachableHexes>;
     attackableUids: Set<string>;
+    mergeableUids: Set<string>;
     selectedFacility: HexCoord | null;
     capturableReachableKeys: Set<string>;
     canCaptureSelectedTile: boolean;
@@ -98,6 +108,7 @@ export function BlitzkriegGame() {
     hoveredHex: null,
     reachable: new Map(),
     attackableUids: new Set(),
+    mergeableUids: new Set(),
     selectedFacility: null,
     capturableReachableKeys: new Set(),
     canCaptureSelectedTile: false,
@@ -152,6 +163,25 @@ export function BlitzkriegGame() {
     return new Set(targets.map((t) => t.uid));
   }, [aiBusy, selectedUnit, state]);
 
+  const mergeableTargets = useMemo((): Map<string, MergeTargetNode> => {
+    if (!selectedUnit || selectedUnit.faction !== "germany" || state.activeFaction !== "germany" || aiBusy) {
+      return new Map<string, MergeTargetNode>();
+    }
+    return computeMergeableTargets(state, selectedUnit);
+  }, [aiBusy, selectedUnit, state]);
+
+  const mergeableUids = useMemo(
+    () => new Set(mergeableTargets.keys()),
+    [mergeableTargets]
+  );
+
+  const adjacentMergeTargets = useMemo(() => {
+    if (!selectedUnit) return [];
+    return Array.from(mergeableTargets.values()).filter(
+      (n) => hexDistance({ col: selectedUnit.col, row: selectedUnit.row }, { col: n.target.col, row: n.target.row }) === 1
+    );
+  }, [mergeableTargets, selectedUnit]);
+
   const hoveredUnit: UnitInstance | null = useMemo(() => {
     if (!hoveredHex) return null;
     const u = getUnitAt(state, hoveredHex.col, hoveredHex.row);
@@ -165,17 +195,23 @@ export function BlitzkriegGame() {
     return forecastCombat(state, selectedUnit, hoveredUnit);
   }, [attackableUids, hoveredUnit, selectedUnit, state]);
 
+  const mergePreview = useMemo(() => {
+    if (!selectedUnit || !hoveredUnit || !mergeableUids.has(hoveredUnit.uid)) return null;
+    return getMergePreview(state, selectedUnit, hoveredUnit);
+  }, [hoveredUnit, mergeableUids, selectedUnit, state]);
+
   useEffect(() => {
     viewStateRef.current = {
       selectedUnitUid,
       hoveredHex,
       reachable,
       attackableUids,
+      mergeableUids,
       selectedFacility,
       capturableReachableKeys,
       canCaptureSelectedTile: capturePreview !== null,
     };
-  }, [attackableUids, capturableReachableKeys, capturePreview, hoveredHex, reachable, selectedFacility, selectedUnitUid]);
+  }, [attackableUids, capturableReachableKeys, capturePreview, hoveredHex, mergeableUids, reachable, selectedFacility, selectedUnitUid]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -378,6 +414,18 @@ export function BlitzkriegGame() {
         return;
       }
 
+      if (sel && clickedUnit && viewStateRef.current.mergeableUids.has(clickedUnit.uid)) {
+        const next = mergeUnits(cur, sel.uid, clickedUnit.uid);
+        if (next !== cur) {
+          stateRef.current = next;
+          setState(next);
+          setSelectedUnitUid(clickedUnit.uid);
+          setSelectedFacility(null);
+          sfx.capture();
+          return;
+        }
+      }
+
       if (clickedUnit && clickedUnit.faction === "germany") {
         if (clickedUnit.uid !== sel?.uid) {
           const committed = finalizePendingMove(cur);
@@ -527,15 +575,19 @@ export function BlitzkriegGame() {
   } else if (canUndo && selectedUnit?.hasActed) {
     hintText = "移動完了（E）: 右クリック / Esc で移動取消できます（他部隊選択で確定）";
   } else if (canUndo) {
-    hintText = "移動後: 攻撃・占領・待機を実行、または右クリック / Esc で移動取消";
+    hintText =
+      mergeableUids.size > 0
+        ? "移動後: 緑枠「合流」・攻撃・占領・待機を実行、または右クリック / Esc で移動取消"
+        : "移動後: 攻撃・占領・待機を実行、または右クリック / Esc で移動取消";
   } else if (selectedUnit && selectedUnit.faction === "germany" && !selectedUnit.hasActed && !aiBusy) {
     const selSpec = getUnitSpec(selectedUnit.specId);
+    const mergeHint = mergeableUids.size > 0 ? " / 緑枠「合流」:同一部隊へ合流" : "";
     if (isLongRangeUnit(selSpec)) {
-      hintText = "長射程部隊（移動後攻撃不可）: 青マスへ移動すると行動終了 / 移動前に赤枠の敵へ砲撃可能";
+      hintText = `長射程部隊（移動後攻撃不可）: 青マスへ移動すると行動終了 / 移動前に赤枠の敵へ砲撃可能${mergeHint}`;
     } else if (selSpec.canCapture) {
-      hintText = "青マス:移動 / 黄枠「占領可」:拠点へ移動して占領 / 赤枠:攻撃";
+      hintText = `青マス:移動 / 黄枠「占領可」:拠点へ移動して占領 / 赤枠:攻撃${mergeHint}`;
     } else {
-      hintText = "青マス:移動先 / 赤枠:攻撃対象 / 行動後は「待機」";
+      hintText = `青マス:移動先 / 赤枠:攻撃対象${mergeHint} / 行動後は「待機」`;
     }
   } else if (canProduceHere && facilityTile) {
     hintText = `${getTerrainSpec(facilityTile.terrain).name}(${facilityTile.col},${facilityTile.row}) 選択中`;
@@ -774,6 +826,28 @@ export function BlitzkriegGame() {
                         : `占領（残${capturePreview.currentProgress}→${capturePreview.nextProgress}）`}
                     </button>
                   ) : null}
+                  {adjacentMergeTargets.map((node) => {
+                    const afterHp = Math.min(MAX_UNIT_HP, node.target.hp + selectedUnit.hp);
+                    return (
+                      <button
+                        key={node.target.uid}
+                        type="button"
+                        className="cmd-btn merge-btn"
+                        onClick={() => {
+                          const next = mergeUnits(stateRef.current, selectedUnit.uid, node.target.uid);
+                          if (next !== stateRef.current) {
+                            stateRef.current = next;
+                            setState(next);
+                            setSelectedUnitUid(node.target.uid);
+                            setSelectedFacility(null);
+                            sfx.capture();
+                          }
+                        }}
+                      >
+                        合流（→戦力{afterHp}）
+                      </button>
+                    );
+                  })}
                   {getResuppliableNeighbors(state, selectedUnit).length > 0 ? (
                     <button
                       type="button"
@@ -925,6 +999,23 @@ export function BlitzkriegGame() {
               </div>
             );
           })() : null}
+
+          {mergePreview ? (
+            <div className="card panel-box merge-preview-card">
+              <div className="card-title">
+                <span>部隊合流プレビュー</span>
+                <span>同一部隊</span>
+              </div>
+              <div className="merge-preview-main">
+                戦力 {mergePreview.targetBeforeHp} → {mergePreview.targetAfterHp}（+{mergePreview.transferHp}）
+              </div>
+              <div className={`merge-preview-note ${mergePreview.willAbsorbSource ? "" : "overflow"}`}>
+                {mergePreview.willAbsorbSource
+                  ? "完全合流（合流元の部隊は統合されます）"
+                  : `上限(${MAX_UNIT_HP})超過のため、合流前の部隊が残存（戦力 ${mergePreview.remainingSourceHp} / E）`}
+              </div>
+            </div>
+          ) : null}
 
           {showHoveredCard && hoveredUnit ? (
             <UnitInfoCard

@@ -50,13 +50,16 @@ export function HelpModal({ onClose }: HelpModalProps) {
           </section>
 
           <section className="help-section">
-            <h3>3. 生産・補給・機種転換（進化）</h3>
+            <h3>3. 生産・合流・補給・空港</h3>
             <ul>
               <li>
                 <strong>生産</strong>：自軍の空いている工場（陸軍）または空港（航空機）をクリックすると生産モーダルが開きます。
               </li>
               <li>
-                <strong>補給・修理</strong>：自軍拠点の上に止まるか、隣接する <strong>オペル補給車</strong> の「補給」コマンドで燃料・弾薬を全回復します。
+                <strong>部隊合流</strong>：同一種別の味方で戦力が <code>10</code> 未満の部隊（緑枠 <strong>「合流」</strong>）をクリック、または隣接時の「合流」ボタンで戦力を加算できます。合計が <code>10</code> を超える場合は合流先が <code>10</code> になり、<strong>合流前の部隊は余剰戦力のまま残ります</strong>（行動済 <code>E</code>）。
+              </li>
+              <li>
+                <strong>補給・航空燃料</strong>：自軍拠点または隣接の <strong>オペル補給車</strong> で陸軍の燃料・弾薬を回復します。航空機は各マップの <strong>味方空港（中立の前線空港も歩兵で占領可能）</strong> 上で全回復します。空中での毎ターン消費は <code>1</code>、残量 30% 以下で <span className="fuel-warn-tag">燃料警戒</span> が表示されます。
               </li>
               <li>
                 <strong>進化</strong>：規定 XP を貯めた II号/III号戦車を自軍工場で待機させると「機種転換（進化）」で上位戦車へ昇格できます。
