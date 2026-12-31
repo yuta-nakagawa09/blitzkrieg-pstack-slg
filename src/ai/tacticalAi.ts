@@ -1,7 +1,7 @@
 import { getTerrainSpec } from '@/data/terrains';
 import { getProducibleUnits, getUnitSpec } from '@/data/units';
 import { canUnitFireAfterMove, forecastCombat, getAttackableTargets } from '@/engine/combat';
-import { canCaptureTile, canEvolveUnit } from '@/engine/gameState';
+import { canCaptureTile, canEvolveUnit, canProduceAtTile } from '@/engine/gameState';
 import { hexDistance, hexKey } from '@/engine/hex';
 import { computeReachableHexes, getTileAt, getUnitAt } from '@/engine/movement';
 import type { Faction, GameState, HexCoord, HexTile, UnitInstance } from '@/engine/types';
@@ -220,12 +220,7 @@ function planProduction(state: GameState, faction: Faction): AiAction | null {
     return c === 'aa' || c === 'fighter';
   }).length;
 
-  const emptyFacilities = state.tiles.filter(
-    (t) =>
-      t.owner === faction &&
-      (t.terrain === 'factory' || t.terrain === 'airport') &&
-      !getUnitAt(state, t.col, t.row)
-  );
+  const emptyFacilities = state.tiles.filter((t) => canProduceAtTile(state, t, faction));
   if (emptyFacilities.length === 0) return null;
 
   const isAllies = faction === 'allies';
@@ -238,8 +233,9 @@ function planProduction(state: GameState, faction: Faction): AiAction | null {
   const bomberId = isAllies ? 'all_blenheim' : 'ger_ju87';
 
   for (const fac of emptyFacilities) {
-    if (fac.terrain === 'factory') {
-      const options = getProducibleUnits(faction, 'factory');
+    const producesDomain = getTerrainSpec(fac.terrain).producesDomain;
+    if (producesDomain === 'land') {
+      const options = getProducibleUnits(faction, fac.terrain);
       const canBuy = (id: string) => options.some((o) => o.id === id && o.cost <= funds);
 
       let chosen: string | null = null;
@@ -254,8 +250,8 @@ function planProduction(state: GameState, faction: Faction): AiAction | null {
       if (chosen) {
         return { type: 'produce', specId: chosen, col: fac.col, row: fac.row };
       }
-    } else if (fac.terrain === 'airport') {
-      const options = getProducibleUnits(faction, 'airport');
+    } else if (producesDomain === 'air') {
+      const options = getProducibleUnits(faction, fac.terrain);
       const canBuy = (id: string) => options.some((o) => o.id === id && o.cost <= funds);
 
       let chosen: string | null = null;

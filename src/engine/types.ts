@@ -81,6 +81,7 @@ export interface HexTile {
   row: number;
   terrain: TerrainType;
   owner: Faction | null;
+  initialOwner: Faction | null;
   captureProgress: number;
   maxCapture: number;
 }
@@ -185,6 +186,7 @@ export interface TerrainSpec {
   defense: number;
   income: number;
   capturable: boolean;
+  producesDomain: Domain | null;
   moveCost: Record<MoveType, number>;
 }
 

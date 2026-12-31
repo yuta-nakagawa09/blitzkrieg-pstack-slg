@@ -25,7 +25,8 @@ Issue (feature_factory / scenario_unit_update)
    - HTTP クエリ (`GET /api/scenarios?id=...`) と静的マスタデータ（`src/data/*.ts`）は境界で Zod 検証する。
    - ゲームエンジン (`src/engine/*.ts`) と戦術 AI (`src/ai/tacticalAi.ts`) は DOM 非依存の純粋関数として保つ。
 3. **`principle-encode-lessons-in-structure`**:
-   - 「マップ寸法不一致」「ユニット重複」「進入不可地形への初期配置」「存在しない `evolveTo`」「危険シンク（`.innerHTML =` / `dangerouslySetInnerHTML`）」は文章ルールではなく `scripts/validate-game-data.ts` と `scripts/security-check.mjs` で強制する。
+   - 「マップ寸法不一致」「ユニット重複」「進入不可地形への初期配置」「存在しない `evolveTo`」「`capturable: false` の生産地形」「危険シンク（`.innerHTML =` / `dangerouslySetInnerHTML`）」は文章ルールではなく `scripts/validate-game-data.ts` と `scripts/security-check.mjs` で強制する。
+   - 生産拠点（`TerrainSpec.producesDomain !== null`: `factory` / `airport` / 将来の `port` 等）は必ず `isHomeProductionFacility` / `canProduceAtTile`（`tile.owner === faction && tile.initialOwner === faction`）を経由し、占領した中立・敵拠点でユニット生産が起きないようにする（補給・修理・収入のみ許可）。
 4. **`principle-test-behavior-not-implementation`**:
    - 内部実装の詳細ではなく、ヘックス幾何、ZOC 制御、砲兵の反撃不可、占領勝利、機種転換、API ステータス（200/400/404）、AI ターン完遂などの振る舞いをテストする。
 5. **`principle-prove-it-works`**:

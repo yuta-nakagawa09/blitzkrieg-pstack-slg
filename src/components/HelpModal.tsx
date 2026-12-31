@@ -53,7 +53,7 @@ export function HelpModal({ onClose }: HelpModalProps) {
             <h3>3. 生産・合流・補給・空港</h3>
             <ul>
               <li>
-                <strong>生産</strong>：自軍の空いている工場（陸軍）または空港（航空機）をクリックすると生産モーダルが開きます。
+                <strong>生産</strong>：<strong>初期から所有している生産拠点</strong>（金枠の旗・<span className="facility-tag home">生産可（初期拠点）</span>）の空きマスをクリックすると生産モーダルが開きます。占領した中立・敵の工場／空港／将来の港は <strong>補給・修理・収入専用</strong> となり生産はできません。
               </li>
               <li>
                 <strong>部隊合流</strong>：同一種別の味方で戦力が <code>10</code> 未満の部隊（緑枠 <strong>「合流」</strong>）をクリック、または隣接時の「合流」ボタンで戦力を加算できます。合計が <code>10</code> を超える場合は合流先が <code>10</code> になり、<strong>合流前の部隊は余剰戦力のまま残ります</strong>（行動済 <code>E</code>）。

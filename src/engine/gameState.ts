@@ -66,6 +66,7 @@ export function createScenarioState(scenario: ScenarioDef, fogOfWar = false): Ga
         row,
         terrain,
         owner,
+        initialOwner: owner,
         captureProgress: spec.capturable ? 20 : 0,
         maxCapture: spec.capturable ? 20 : 0,
       });
@@ -624,8 +625,27 @@ export function canEvolveUnit(state: GameState, unit: UnitInstance): boolean {
   if (state.funds[unit.faction] < spec.evolveCost) return false;
   const tile = getTileAt(state, unit.col, unit.row);
   if (!tile || tile.owner !== unit.faction) return false;
-  const requiredTerrain = spec.domain === 'air' ? 'airport' : 'factory';
-  return tile.terrain === requiredTerrain;
+  return getTerrainSpec(tile.terrain).producesDomain === spec.domain;
+}
+
+export function isHomeProductionFacility(tile: HexTile, faction: Faction): boolean {
+  return (
+    getTerrainSpec(tile.terrain).producesDomain !== null &&
+    tile.owner === faction &&
+    tile.initialOwner === faction
+  );
+}
+
+export function canProduceAtTile(
+  state: GameState,
+  tile: HexTile,
+  faction: Faction = state.activeFaction
+): boolean {
+  return (
+    state.result === 'ongoing' &&
+    isHomeProductionFacility(tile, faction) &&
+    !getUnitAt(state, tile.col, tile.row)
+  );
 }
 
 export function evolveUnit(state: GameState, uid: string): GameState {
@@ -688,14 +708,12 @@ export function produceUnit(
 ): GameState {
   if (state.result !== 'ongoing') return state;
   const tile = getTileAt(state, col, row);
-  if (!tile || tile.owner !== state.activeFaction) return state;
-  if (tile.terrain !== 'factory' && tile.terrain !== 'airport') return state;
-  if (getUnitAt(state, col, row)) return state;
+  if (!tile || !canProduceAtTile(state, tile, state.activeFaction)) return state;
 
   const spec = getUnitSpec(specId);
   if (spec.faction !== state.activeFaction) return state;
-  if (tile.terrain === 'factory' && spec.domain !== 'land') return state;
-  if (tile.terrain === 'airport' && spec.domain !== 'air') return state;
+  const producesDomain = getTerrainSpec(tile.terrain).producesDomain;
+  if (!producesDomain || spec.domain !== producesDomain) return state;
   if (state.funds[state.activeFaction] < spec.cost) return state;
 
   const newUnit: UnitInstance = {

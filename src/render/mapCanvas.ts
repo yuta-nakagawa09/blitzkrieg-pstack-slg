@@ -105,7 +105,13 @@ export class MapCanvasRenderer {
     this.ctx.closePath();
   }
 
-  private drawFactionFlag(cx: number, cy: number, owner: Faction | null, r: number): void {
+  private drawFactionFlag(
+    cx: number,
+    cy: number,
+    owner: Faction | null,
+    r: number,
+    isHomeProduction = false
+  ): void {
     const ctx = this.ctx;
     const flagColor = owner === 'germany' ? '#2260a8' : owner === 'allies' ? '#c4322b' : '#8b8573';
     const emblem = owner === 'germany' ? '#ffffff' : owner === 'allies' ? '#fff7eb' : '#d2c9b0';
@@ -118,8 +124,8 @@ export class MapCanvasRenderer {
 
     ctx.fillStyle = flagColor;
     ctx.fillRect(cx - r * 0.17, cy - r * 0.56, r * 0.36, r * 0.24);
-    ctx.strokeStyle = '#181a18';
-    ctx.lineWidth = 1;
+    ctx.strokeStyle = isHomeProduction ? '#ffd166' : '#181a18';
+    ctx.lineWidth = isHomeProduction ? 1.6 : 1;
     ctx.strokeRect(cx - r * 0.17, cy - r * 0.56, r * 0.36, r * 0.24);
 
     ctx.fillStyle = emblem;
@@ -297,7 +303,13 @@ export class MapCanvasRenderer {
         ctx.fillRect(cx - r * 0.32, cy + r * 0.06, r * 0.14, r * 0.12);
         ctx.fillRect(cx - r * 0.08, cy + r * 0.06, r * 0.14, r * 0.12);
         ctx.fillRect(cx + r * 0.16, cy + r * 0.06, r * 0.14, r * 0.12);
-        this.drawFactionFlag(cx + r * 0.22, cy + r * 0.12, tile.owner, r);
+        this.drawFactionFlag(
+          cx + r * 0.22,
+          cy + r * 0.12,
+          tile.owner,
+          r,
+          tile.owner !== null && tile.owner === tile.initialOwner
+        );
         break;
       }
       case 'airport': {
@@ -309,7 +321,13 @@ export class MapCanvasRenderer {
         }
         ctx.fillStyle = '#8b8f8c';
         ctx.fillRect(cx - r * 0.36, cy - r * 0.38, r * 0.3, r * 0.18);
-        this.drawFactionFlag(cx + r * 0.24, cy + r * 0.08, tile.owner, r);
+        this.drawFactionFlag(
+          cx + r * 0.24,
+          cy + r * 0.08,
+          tile.owner,
+          r,
+          tile.owner !== null && tile.owner === tile.initialOwner
+        );
         break;
       }
       case 'hq': {
