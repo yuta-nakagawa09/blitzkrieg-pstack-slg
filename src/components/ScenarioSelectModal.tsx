@@ -22,7 +22,7 @@ export function ScenarioSelectModal({
   onClose,
 }: ScenarioSelectModalProps) {
   return (
-    <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="作戦シナリオ選択">
+    <div className="modal-backdrop modal-top" role="dialog" aria-modal="true" aria-label="作戦シナリオ選択">
       <div className="modal-box panel-box scenario-modal-box">
         <div className="modal-head">
           <h2>作戦シナリオ選択（1939–1940）</h2>

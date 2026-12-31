@@ -35,6 +35,7 @@ import { hexKey } from "@/engine/hex";
 import { computeReachableHexes, getTileAt, getUnitAt } from "@/engine/movement";
 import type { CombatResult, GameState, HexCoord, ScenarioDef, UnitInstance } from "@/engine/types";
 import { isUnitVisibleTo } from "@/engine/visibility";
+import { resolveModalVisibility } from "@/lib/modal-visibility";
 import { MapCanvasRenderer } from "@/render/mapCanvas";
 
 function weatherLabel(w: GameState["weather"]): string {
@@ -566,6 +567,14 @@ export function BlitzkriegGame() {
     sfx.turnStart();
   }, []);
 
+  const modals = resolveModalVisibility({
+    result: state.result,
+    battleOpen: battleResult !== null,
+    produceOpen: produceModalOpen,
+    helpOpen: helpModalOpen,
+    scenarioOpen: scenarioModalOpen,
+  });
+
   return (
     <div id="app">
       <header className="topbar">
@@ -959,11 +968,11 @@ export function BlitzkriegGame() {
         </aside>
       </main>
 
-      {battleResult ? (
+      {modals.showBattleModal && battleResult ? (
         <BattleModal result={battleResult} speed={animSpeed} onDone={handleBattleDone} />
       ) : null}
 
-      {produceModalOpen &&
+      {modals.showProductionModal &&
       selectedFacility &&
       facilityTile &&
       (facilityTile.terrain === "factory" || facilityTile.terrain === "airport") ? (
@@ -983,24 +992,24 @@ export function BlitzkriegGame() {
         />
       ) : null}
 
-      {helpModalOpen ? (
+      {modals.showResultModal ? (
+        <ResultModal
+          state={state}
+          onRestart={() => loadScenario(currentScenario)}
+          onSelectScenario={() => setScenarioModalOpen(true)}
+        />
+      ) : null}
+
+      {modals.showHelpModal ? (
         <HelpModal onClose={() => setHelpModalOpen(false)} />
       ) : null}
 
-      {scenarioModalOpen ? (
+      {modals.showScenarioModal ? (
         <ScenarioSelectModal
           scenarios={SCENARIOS}
           currentScenarioId={currentScenario.id}
           onSelect={(sc) => loadScenario(sc)}
           onClose={() => setScenarioModalOpen(false)}
-        />
-      ) : null}
-
-      {state.result !== "ongoing" ? (
-        <ResultModal
-          state={state}
-          onRestart={() => loadScenario(currentScenario)}
-          onSelectScenario={() => setScenarioModalOpen(true)}
         />
       ) : null}
     </div>
