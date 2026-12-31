@@ -1,6 +1,6 @@
 import { getTerrainSpec } from '@/data/terrains';
 import { getUnitSpec } from '@/data/units';
-import { resolveCombat } from '@/engine/combat';
+import { canUnitFireAfterMove, getAttackableTargets, resolveCombat } from '@/engine/combat';
 import { getNeighbors, hexKey } from '@/engine/hex';
 import { computeReachableHexes, getTileAt, getUnitAt } from '@/engine/movement';
 import type {
@@ -136,6 +136,31 @@ export function evaluateGameResult(state: GameState): GameResult {
   return 'ongoing';
 }
 
+export function hasPostMoveActions(state: GameState, unit: UnitInstance): boolean {
+  if (unit.faction !== state.activeFaction || unit.hasActed) return false;
+  if (getAttackableTargets(state, unit, true).length > 0) return true;
+  if (canCaptureTile(state, unit)) return true;
+  if (getResuppliableNeighbors(state, unit).length > 0) return true;
+  if (canEvolveUnit(state, unit)) return true;
+  return false;
+}
+
+export function finalizePendingMove(state: GameState): GameState {
+  const hasPending = state.units.some(
+    (u) => u.faction === state.activeFaction && u.hasMoved && !u.hasActed
+  );
+  if (!hasPending && state.undoMove === null) return state;
+  return {
+    ...state,
+    units: state.units.map((u) =>
+      u.faction === state.activeFaction && u.hasMoved && !u.hasActed
+        ? { ...u, hasActed: true }
+        : u
+    ),
+    undoMove: null,
+  };
+}
+
 export function moveUnit(
   state: GameState,
   uid: string,
@@ -153,17 +178,22 @@ export function moveUnit(
   if (!node) return state;
 
   const fuelSpent = Math.ceil(node.cost);
-  const nextUnits = state.units.map((u) =>
-    u.uid === uid
-      ? {
-          ...u,
-          col: toCol,
-          row: toRow,
-          fuel: Math.max(0, u.fuel - fuelSpent),
-          hasMoved: true,
-        }
-      : u
-  );
+  const nextUnits = state.units.map((u) => {
+    if (u.uid === uid) {
+      return {
+        ...u,
+        col: toCol,
+        row: toRow,
+        fuel: Math.max(0, u.fuel - fuelSpent),
+        hasMoved: true,
+        hasActed: false,
+      };
+    }
+    if (u.faction === state.activeFaction && u.hasMoved && !u.hasActed) {
+      return { ...u, hasActed: true };
+    }
+    return u;
+  });
 
   const nextTiles = state.tiles.map((t) => {
     if (t.col === unit.col && t.row === unit.row && t.maxCapture > 0 && t.captureProgress < t.maxCapture) {
@@ -172,16 +202,29 @@ export function moveUnit(
     return t;
   });
 
-  return {
+  const provisionalState: GameState = {
     ...state,
     tiles: nextTiles,
     units: nextUnits,
+    undoMove: null,
+  };
+  const movedUnit = nextUnits.find((u) => u.uid === uid);
+  const autoActed = movedUnit ? !hasPostMoveActions(provisionalState, movedUnit) : false;
+  const finalUnits = autoActed
+    ? nextUnits.map((u) => (u.uid === uid ? { ...u, hasActed: true } : u))
+    : nextUnits;
+
+  return {
+    ...state,
+    tiles: nextTiles,
+    units: finalUnits,
     undoMove: {
       uid,
       fromCol: unit.col,
       fromRow: unit.row,
       prevFuel: unit.fuel,
       prevHasMoved: unit.hasMoved,
+      prevHasActed: unit.hasActed,
     },
   };
 }
@@ -191,7 +234,7 @@ export function undoLastMove(state: GameState): GameState {
   if (!snap || state.result !== 'ongoing') return state;
 
   const unit = state.units.find((u) => u.uid === snap.uid);
-  if (!unit || unit.hasActed || unit.faction !== state.activeFaction) {
+  if (!unit || unit.faction !== state.activeFaction) {
     return { ...state, undoMove: null };
   }
 
@@ -203,6 +246,7 @@ export function undoLastMove(state: GameState): GameState {
           row: snap.fromRow,
           fuel: snap.prevFuel,
           hasMoved: snap.prevHasMoved,
+          hasActed: snap.prevHasActed,
         }
       : u
   );
@@ -227,7 +271,7 @@ export function attackUnit(
   if (attacker.faction !== state.activeFaction || attacker.hasActed) return null;
 
   const atkSpec = getUnitSpec(attacker.specId);
-  if (attacker.hasMoved && !atkSpec.canMoveAndFire) return null;
+  if (attacker.hasMoved && !canUnitFireAfterMove(atkSpec)) return null;
 
   const resolved = resolveCombat(state, attacker, defender, rngFn);
   if (!resolved) return null;

@@ -1,4 +1,4 @@
-import { SCENARIOS } from "@/data/scenario1";
+import { getScenarioById, SCENARIOS } from "@/data/scenarios";
 import { UNITS } from "@/data/units";
 import { scenarioQuerySchema } from "@/lib/game-schema";
 
@@ -20,7 +20,7 @@ export function GET(request: Request) {
   }
 
   if (parsed.data.id) {
-    const scenario = SCENARIOS.find((s) => s.id === parsed.data.id);
+    const scenario = getScenarioById(parsed.data.id);
     if (!scenario) {
       return Response.json({ error: "Scenario not found" }, { status: 404 });
     }

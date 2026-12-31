@@ -5,6 +5,7 @@ import type { GameState } from "@/engine/types";
 export interface ResultModalProps {
   state: GameState;
   onRestart: () => void;
+  onSelectScenario: () => void;
 }
 
 const RATING_LABELS = {
@@ -14,7 +15,7 @@ const RATING_LABELS = {
   defeat: "作戦敗北",
 } as const;
 
-export function ResultModal({ state, onRestart }: ResultModalProps) {
+export function ResultModal({ state, onRestart, onSelectScenario }: ResultModalProps) {
   if (state.result === "ongoing") return null;
 
   return (
@@ -56,6 +57,9 @@ export function ResultModal({ state, onRestart }: ResultModalProps) {
           )}
         </div>
         <div className="modal-actions">
+          <button type="button" className="cmd-btn" onClick={onSelectScenario}>
+            別の作戦を選ぶ
+          </button>
           <button type="button" className="cmd-btn primary" onClick={onRestart}>
             もう一度プレイ
           </button>

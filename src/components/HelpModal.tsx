@@ -38,13 +38,13 @@ export function HelpModal({ onClose }: HelpModalProps) {
             <h3>2. 行動終了（Eマーク）とターン進行</h3>
             <ul>
               <li>
-                攻撃・占領・補給・進化・待機を行ったユニットは少し暗くなり、<strong>左下に黄色の「E」マーク</strong> が付きます。
+                攻撃・占領・補給・進化・待機を行ったユニット、または<strong>移動後に実行可能な行動がないユニット</strong>は少し暗くなり、<strong>左下に黄色の「E」マーク</strong> が付きます。
               </li>
               <li>
-                上部バーの <strong>「未行動 X/Y」</strong> で、まだ動かせる自軍部隊の残数を確認できます。
+                移動直後であれば「E」が付いた状態でも <strong>右クリック / <code>Esc</code> キー</strong> で移動前のマスへ戻せます（別部隊の選択・待機などで確定）。
               </li>
               <li>
-                すべて動かし終えたら右上の <strong>「ターン終了」</strong> を押すと、連合軍 AI の手番になります。
+                上部バーの <strong>「未行動 X/Y」</strong> で、まだ動かせる自軍部隊の残数を確認できます。すべて動かし終えたら右上の <strong>「ターン終了」</strong> を押してください。
               </li>
             </ul>
           </section>
@@ -65,13 +65,13 @@ export function HelpModal({ onClose }: HelpModalProps) {
           </section>
 
           <section className="help-section">
-            <h3>4. 戦闘・ZOC・間接砲兵</h3>
+            <h3>4. 戦闘・ZOC・長射程ユニット</h3>
             <ul>
               <li>
                 <strong>ZOC（支配領域）</strong>：敵の隣接マスに入ると移動力が即座に消費され、そのターンはそれ以上奥へ進めません（航空機は地上ZOCを無視）。
               </li>
               <li>
-                <strong>間接砲兵（榴弾砲）</strong>：移動せずに射程 <code>2〜3</code> から砲撃でき、敵からの反撃を受けません（移動後の射撃は不可）。
+                <strong>長射程ユニット（射程 <code>2〜3</code>：榴弾砲・野砲など）</strong>：<strong>移動後の攻撃は不可</strong>です（部隊情報に <span className="no-move-fire-tag">移動後攻撃不可</span> 表示）。移動前に砲撃すれば反撃を受けず、移動のみ行うと行動終了（<code>E</code>）になります。
               </li>
               <li>
                 <strong>移動取消・選択解除</strong>：<strong>右クリック</strong>（または <code>Esc</code> キー／上部「移動取消」）で移動前の位置へ戻せます。未移動時の右クリックは選択解除になります。

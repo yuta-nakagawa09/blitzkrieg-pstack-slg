@@ -8,10 +8,11 @@ import { HelpModal } from "@/components/HelpModal";
 import { ProductionModal } from "@/components/ProductionModal";
 import { ResultModal } from "@/components/ResultModal";
 import { UnitInfoCard } from "@/components/UnitInfoCard";
-import { SCENARIO_1 } from "@/data/scenario1";
+import { ScenarioSelectModal } from "@/components/ScenarioSelectModal";
+import { SCENARIO_1, SCENARIOS } from "@/data/scenarios";
 import { getTerrainSpec } from "@/data/terrains";
 import { getUnitSpec } from "@/data/units";
-import { forecastCombat, getAttackableTargets } from "@/engine/combat";
+import { canAttackTarget, forecastCombat, getAttackableTargets, isLongRangeUnit } from "@/engine/combat";
 import {
   attackUnit,
   canEvolveUnit,
@@ -20,6 +21,7 @@ import {
   createScenarioState,
   endTurn,
   evolveUnit,
+  finalizePendingMove,
   getCapturePreview,
   getFactionIncome,
   getResuppliableNeighbors,
@@ -31,7 +33,7 @@ import {
 } from "@/engine/gameState";
 import { hexKey } from "@/engine/hex";
 import { computeReachableHexes, getTileAt, getUnitAt } from "@/engine/movement";
-import type { CombatResult, GameState, HexCoord, UnitInstance } from "@/engine/types";
+import type { CombatResult, GameState, HexCoord, ScenarioDef, UnitInstance } from "@/engine/types";
 import { isUnitVisibleTo } from "@/engine/visibility";
 import { MapCanvasRenderer } from "@/render/mapCanvas";
 
@@ -60,6 +62,8 @@ function sleep(ms: number): Promise<void> {
 }
 
 export function BlitzkriegGame() {
+  const [currentScenario, setCurrentScenario] = useState<ScenarioDef>(SCENARIO_1);
+  const [scenarioModalOpen, setScenarioModalOpen] = useState(false);
   const [state, setState] = useState<GameState>(() => createScenarioState(SCENARIO_1, false));
   const [selectedUnitUid, setSelectedUnitUid] = useState<string | null>(null);
   const [selectedFacility, setSelectedFacility] = useState<HexCoord | null>(null);
@@ -346,7 +350,12 @@ export function BlitzkriegGame() {
         ? cur.units.find((u) => u.uid === viewStateRef.current.selectedUnitUid) ?? null
         : null;
 
-      if (sel && clickedUnit && viewStateRef.current.attackableUids.has(clickedUnit.uid)) {
+      if (
+        sel &&
+        clickedUnit &&
+        viewStateRef.current.attackableUids.has(clickedUnit.uid) &&
+        canAttackTarget(cur, sel, clickedUnit, sel.hasMoved)
+      ) {
         const res = attackUnit(cur, sel.uid, clickedUnit.uid);
         if (res) {
           stateRef.current = res.nextState;
@@ -369,10 +378,23 @@ export function BlitzkriegGame() {
       }
 
       if (clickedUnit && clickedUnit.faction === "germany") {
+        if (clickedUnit.uid !== sel?.uid) {
+          const committed = finalizePendingMove(cur);
+          if (committed !== cur) {
+            stateRef.current = committed;
+            setState(committed);
+          }
+        }
         setSelectedUnitUid(clickedUnit.uid);
         setSelectedFacility(null);
         sfx.select();
         return;
+      }
+
+      const committed = finalizePendingMove(cur);
+      if (committed !== cur) {
+        stateRef.current = committed;
+        setState(committed);
       }
 
       if (
@@ -422,6 +444,10 @@ export function BlitzkriegGame() {
         setHelpModalOpen(false);
         return;
       }
+      if (scenarioModalOpen) {
+        setScenarioModalOpen(false);
+        return;
+      }
       if (produceModalOpen) {
         setProduceModalOpen(false);
         return;
@@ -430,7 +456,7 @@ export function BlitzkriegGame() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [handleCancelOrUndo, helpModalOpen, produceModalOpen]);
+  }, [handleCancelOrUndo, helpModalOpen, produceModalOpen, scenarioModalOpen]);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (e.button !== 0) return;
@@ -497,12 +523,19 @@ export function BlitzkriegGame() {
     hintText = canUndo
       ? `この${capturePreview.terrainName}は占領できます！「占領」を押す（右クリック / Esc で移動取消）`
       : `この${capturePreview.terrainName}は占領できます！「占領」ボタンを押してください（占領度0で制圧）`;
+  } else if (canUndo && selectedUnit?.hasActed) {
+    hintText = "移動完了（E）: 右クリック / Esc で移動取消できます（他部隊選択で確定）";
   } else if (canUndo) {
-    hintText = "移動後: 右クリック / Esc で移動取消（攻撃・占領・待機で確定）";
+    hintText = "移動後: 攻撃・占領・待機を実行、または右クリック / Esc で移動取消";
   } else if (selectedUnit && selectedUnit.faction === "germany" && !selectedUnit.hasActed && !aiBusy) {
-    hintText = getUnitSpec(selectedUnit.specId).canCapture
-      ? "青マス:移動 / 黃枠「占領可」:拠点へ移動して占領 / 赤枠:攻撃"
-      : "青マス:移動先 / 赤枠:攻撃対象 / 行動後は「待機」";
+    const selSpec = getUnitSpec(selectedUnit.specId);
+    if (isLongRangeUnit(selSpec)) {
+      hintText = "長射程部隊（移動後攻撃不可）: 青マスへ移動すると行動終了 / 移動前に赤枠の敵へ砲撃可能";
+    } else if (selSpec.canCapture) {
+      hintText = "青マス:移動 / 黄枠「占領可」:拠点へ移動して占領 / 赤枠:攻撃";
+    } else {
+      hintText = "青マス:移動先 / 赤枠:攻撃対象 / 行動後は「待機」";
+    }
   } else if (canProduceHere && facilityTile) {
     hintText = `${getTerrainSpec(facilityTile.terrain).name}(${facilityTile.col},${facilityTile.row}) 選択中`;
   }
@@ -516,6 +549,22 @@ export function BlitzkriegGame() {
     setSelectedUnitUid(null);
     if (next.result !== "ongoing") sfx.victory();
   };
+
+  const loadScenario = useCallback((scenario: ScenarioDef) => {
+    const next = createScenarioState(scenario, stateRef.current.fogOfWar);
+    setCurrentScenario(scenario);
+    stateRef.current = next;
+    setState(next);
+    setSelectedUnitUid(null);
+    setSelectedFacility(null);
+    setHoveredHex(null);
+    hoveredHexRef.current = null;
+    setProduceModalOpen(false);
+    setScenarioModalOpen(false);
+    setAiBusy(false);
+    rendererRef.current?.fitToState(next);
+    sfx.turnStart();
+  }, []);
 
   return (
     <div id="app">
@@ -548,6 +597,17 @@ export function BlitzkriegGame() {
           </span>
         </div>
         <div className="topbar-right">
+          <button
+            type="button"
+            className="cmd-btn"
+            disabled={aiBusy}
+            onClick={() => {
+              setScenarioModalOpen(true);
+              sfx.cursor();
+            }}
+          >
+            作戦選択
+          </button>
           <button
             type="button"
             className="cmd-btn"
@@ -927,20 +987,20 @@ export function BlitzkriegGame() {
         <HelpModal onClose={() => setHelpModalOpen(false)} />
       ) : null}
 
+      {scenarioModalOpen ? (
+        <ScenarioSelectModal
+          scenarios={SCENARIOS}
+          currentScenarioId={currentScenario.id}
+          onSelect={(sc) => loadScenario(sc)}
+          onClose={() => setScenarioModalOpen(false)}
+        />
+      ) : null}
+
       {state.result !== "ongoing" ? (
         <ResultModal
           state={state}
-          onRestart={() => {
-            const next = createScenarioState(SCENARIO_1, stateRef.current.fogOfWar);
-            stateRef.current = next;
-            setState(next);
-            setSelectedUnitUid(null);
-            setSelectedFacility(null);
-            setProduceModalOpen(false);
-            setAiBusy(false);
-            rendererRef.current?.fitToState(next);
-            sfx.turnStart();
-          }}
+          onRestart={() => loadScenario(currentScenario)}
+          onSelectScenario={() => setScenarioModalOpen(true)}
         />
       ) : null}
     </div>

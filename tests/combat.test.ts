@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
+import { getUnitSpec } from '@/data/units';
 import {
   canAttackTarget,
+  canUnitFireAfterMove,
   forecastCombat,
   getUnitRank,
   resolveCombat,
+  selectBestWeapon,
 } from '@/engine/combat';
-import { canEvolveUnit, createScenarioState, evolveUnit } from '@/engine/gameState';
+import { attackUnit, canEvolveUnit, createScenarioState, evolveUnit } from '@/engine/gameState';
 import type { ScenarioDef } from '@/engine/types';
 
 function makeScenario(
@@ -75,6 +78,35 @@ describe('combat, ranks, and evolution', () => {
     const fc = forecastCombat(gs, art, tank)!;
     expect(fc.canCounter).toBe(false);
     expect(fc.expectedDefenderDmg).toBe(0);
+  });
+
+  it('blocks post-move attacks for long-range units across combat helpers', () => {
+    const gs = createScenarioState(
+      makeScenario(
+        [
+          { specId: 'ger_art', col: 0, row: 1 },
+          { specId: 'all_art', col: 2, row: 1 },
+        ],
+        ['....', '....', '....']
+      )
+    );
+    const gerArt = gs.units[0]!;
+    const allArt = gs.units[1]!;
+    const gerArtSpec = getUnitSpec('ger_art');
+    const allArtSpec = getUnitSpec('all_art');
+
+    expect(canUnitFireAfterMove(gerArtSpec)).toBe(false);
+    expect(canUnitFireAfterMove(allArtSpec)).toBe(false);
+    expect(selectBestWeapon(gerArtSpec, gerArt.ammo, 'soft', 2, false)).toBe(0);
+    expect(selectBestWeapon(gerArtSpec, gerArt.ammo, 'soft', 2, true)).toBeNull();
+
+    const movedState = {
+      ...gs,
+      units: gs.units.map((u) => (u.uid === gerArt.uid ? { ...u, hasMoved: true } : u)),
+    };
+    const movedArt = movedState.units[0]!;
+    expect(resolveCombat(movedState, movedArt, allArt, () => 0.5)).toBeNull();
+    expect(attackUnit(movedState, movedArt.uid, allArt.uid, () => 0.5)).toBeNull();
   });
 
   it('grants XP, ranks up, and deducts ammo on combat resolution', () => {

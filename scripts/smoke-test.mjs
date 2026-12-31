@@ -66,7 +66,7 @@ async function main() {
     assertSecurityHeaders(healthRes, "GET /api/health");
     const health = await healthRes.json();
     assert(health.status === "ok", "health.status should be ok");
-    assert(health.scenariosCount >= 1, `expected scenariosCount >= 1, got ${health.scenariosCount}`);
+    assert(health.scenariosCount >= 4, `expected scenariosCount >= 4, got ${health.scenariosCount}`);
     assert(health.unitSpecsCount >= 10, `expected unitSpecsCount >= 10, got ${health.unitSpecsCount}`);
 
     const homeRes = await fetch(`${baseUrl}/`);
@@ -78,12 +78,12 @@ async function main() {
     const listRes = await fetch(`${baseUrl}/api/scenarios`);
     assert(listRes.status === 200, `GET /api/scenarios returned ${listRes.status}`);
     const listBody = await listRes.json();
-    assert(listBody.count >= 1, "GET /api/scenarios returned empty list");
+    assert(listBody.count >= 4, `GET /api/scenarios expected count >= 4, got ${listBody.count}`);
 
-    const detailRes = await fetch(`${baseUrl}/api/scenarios?id=poland_1939`);
-    assert(detailRes.status === 200, `GET /api/scenarios?id=poland_1939 returned ${detailRes.status}`);
+    const detailRes = await fetch(`${baseUrl}/api/scenarios?id=low_countries_1940`);
+    assert(detailRes.status === 200, `GET /api/scenarios?id=low_countries_1940 returned ${detailRes.status}`);
     const detailBody = await detailRes.json();
-    assert(detailBody.scenario?.id === "poland_1939", "scenario detail id mismatch");
+    assert(detailBody.scenario?.id === "low_countries_1940", "scenario detail id mismatch");
 
     const invalidRes = await fetch(`${baseUrl}/api/scenarios?id=${encodeURIComponent("../evil!")}`);
     assert(invalidRes.status === 400, `invalid scenario id expected 400, got ${invalidRes.status}`);

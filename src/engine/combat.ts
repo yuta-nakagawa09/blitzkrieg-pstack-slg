@@ -10,6 +10,7 @@ import type {
   GameState,
   UnitInstance,
   UnitSpec,
+  WeaponSpec,
 } from '@/engine/types';
 
 export const RANK_NAMES = ['新兵', '熟練', '精鋭', 'エース'] as const;
@@ -25,11 +26,24 @@ export function getRankName(xp: number): string {
   return RANK_NAMES[getUnitRank(xp)] ?? '新兵';
 }
 
+export function isLongRangeWeapon(weapon: WeaponSpec): boolean {
+  return weapon.maxRange > 1;
+}
+
+export function isLongRangeUnit(spec: UnitSpec): boolean {
+  return spec.weapons.some(isLongRangeWeapon);
+}
+
+export function canUnitFireAfterMove(spec: UnitSpec): boolean {
+  return spec.canMoveAndFire && !isLongRangeUnit(spec);
+}
+
 export function selectBestWeapon(
   spec: UnitSpec,
   ammo: number[],
   targetArmorClass: ArmorClass,
-  distance: number
+  distance: number,
+  movedThisTurn = false
 ): number | null {
   let bestIdx: number | null = null;
   let bestPower = 0;
@@ -37,6 +51,7 @@ export function selectBestWeapon(
   for (let i = 0; i < spec.weapons.length; i++) {
     const w = spec.weapons[i];
     if (!w) continue;
+    if (movedThisTurn && isLongRangeWeapon(w)) continue;
     if ((ammo[i] ?? 0) <= 0) continue;
     if (distance < w.minRange || distance > w.maxRange) continue;
     const power = w.power[targetArmorClass] ?? 0;
@@ -58,11 +73,11 @@ export function canAttackTarget(
   if (attacker.hasActed) return false;
 
   const atkSpec = getUnitSpec(attacker.specId);
-  if (movedThisTurn && !atkSpec.canMoveAndFire) return false;
+  if (movedThisTurn && !canUnitFireAfterMove(atkSpec)) return false;
 
   const defSpec = getUnitSpec(defender.specId);
   const dist = hexDistance({ col: attacker.col, row: attacker.row }, { col: defender.col, row: defender.row });
-  const weaponIdx = selectBestWeapon(atkSpec, attacker.ammo, defSpec.armorClass, dist);
+  const weaponIdx = selectBestWeapon(atkSpec, attacker.ammo, defSpec.armorClass, dist, movedThisTurn);
   return weaponIdx !== null;
 }
 
@@ -185,10 +200,11 @@ export function resolveCombat(
   rngFn: () => number = Math.random
 ): { nextState: GameState; result: CombatResult } | null {
   const atkSpec = getUnitSpec(attacker.specId);
+  if (attacker.hasMoved && !canUnitFireAfterMove(atkSpec)) return null;
   const defSpec = getUnitSpec(defender.specId);
   const dist = hexDistance({ col: attacker.col, row: attacker.row }, { col: defender.col, row: defender.row });
 
-  const atkWeaponIdx = selectBestWeapon(atkSpec, attacker.ammo, defSpec.armorClass, dist);
+  const atkWeaponIdx = selectBestWeapon(atkSpec, attacker.ammo, defSpec.armorClass, dist, attacker.hasMoved);
   if (atkWeaponIdx === null) return null;
   const atkWeapon = atkSpec.weapons[atkWeaponIdx];
   if (!atkWeapon) return null;

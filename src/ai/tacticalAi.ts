@@ -1,6 +1,6 @@
 import { getTerrainSpec } from '@/data/terrains';
 import { getProducibleUnits, getUnitSpec } from '@/data/units';
-import { forecastCombat, getAttackableTargets } from '@/engine/combat';
+import { canUnitFireAfterMove, forecastCombat, getAttackableTargets } from '@/engine/combat';
 import { canCaptureTile, canEvolveUnit } from '@/engine/gameState';
 import { hexDistance, hexKey } from '@/engine/hex';
 import { computeReachableHexes, getTileAt, getUnitAt } from '@/engine/movement';
@@ -148,7 +148,7 @@ function evaluateUnitAction(state: GameState, unit: UnitInstance): AiAction | nu
   } | null = null;
 
   for (const c of candidates) {
-    if (c.moved && !spec.canMoveAndFire) continue;
+    if (c.moved && !canUnitFireAfterMove(spec)) continue;
     const virtualUnit: UnitInstance = { ...unit, col: c.col, row: c.row };
     const targets = getAttackableTargets(state, virtualUnit, c.moved);
     const tile = getTileAt(state, c.col, c.row);

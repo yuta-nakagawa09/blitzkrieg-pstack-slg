@@ -4,7 +4,10 @@ import {
   countUnactedUnits,
   createScenarioState,
   endTurn,
+  finalizePendingMove,
   getCapturePreview,
+  moveUnit,
+  undoLastMove,
   waitUnit,
 } from '@/engine/gameState';
 import type { ScenarioDef } from '@/engine/types';
@@ -92,5 +95,71 @@ describe('UX helpers: getCapturePreview & countUnactedUnits', () => {
     gs = endTurn(gs, () => 0.1);
     gs = endTurn(gs, () => 0.1);
     expect(countUnactedUnits(gs, 'germany')).toEqual({ unacted: 2, total: 2 });
+  });
+
+  it('auto-marks moved units as acted when no post-move actions exist and restores on undo', () => {
+    const scenario: ScenarioDef = {
+      ...makeUxScenario(),
+      units: [
+        { specId: 'ger_pz2', col: 1, row: 2, hp: 10 },
+        { specId: 'all_inf', col: 5, row: 0, hp: 10 },
+      ],
+    };
+    const initial = createScenarioState(scenario);
+    const tank = initial.units[0]!;
+    const moved = moveUnit(initial, tank.uid, 0, 2);
+    const movedTank = moved.units[0]!;
+    expect(movedTank.col).toBe(0);
+    expect(movedTank.row).toBe(2);
+    expect(movedTank.hasMoved).toBe(true);
+    expect(movedTank.hasActed).toBe(true);
+    expect(countUnactedUnits(moved, 'germany')).toEqual({ unacted: 0, total: 1 });
+    expect(moved.undoMove).not.toBeNull();
+
+    const undone = undoLastMove(moved);
+    const undoneTank = undone.units[0]!;
+    expect(undoneTank.col).toBe(1);
+    expect(undoneTank.row).toBe(2);
+    expect(undoneTank.fuel).toBe(tank.fuel);
+    expect(undoneTank.hasMoved).toBe(false);
+    expect(undoneTank.hasActed).toBe(false);
+    expect(countUnactedUnits(undone, 'germany')).toEqual({ unacted: 1, total: 1 });
+    expect(undone.undoMove).toBeNull();
+  });
+
+  it('keeps infantry unacted after moving onto capturable city until finalizePendingMove is called', () => {
+    const scenario: ScenarioDef = {
+      ...makeUxScenario(),
+      units: [
+        { specId: 'ger_inf', col: 1, row: 2, hp: 10 },
+        { specId: 'all_inf', col: 5, row: 0, hp: 10 },
+      ],
+    };
+    const initial = createScenarioState(scenario);
+    const inf = initial.units[0]!;
+    const moved = moveUnit(initial, inf.uid, 2, 2); // neutral city at (2,2)
+    expect(moved.units[0]!.hasMoved).toBe(true);
+    expect(moved.units[0]!.hasActed).toBe(false);
+    expect(getCapturePreview(moved, moved.units[0]!)).not.toBeNull();
+
+    const finalized = finalizePendingMove(moved);
+    expect(finalized.units[0]!.hasActed).toBe(true);
+    expect(finalized.undoMove).toBeNull();
+  });
+
+  it('immediately marks long-range artillery as acted after moving even with enemies in range', () => {
+    const scenario: ScenarioDef = {
+      ...makeUxScenario(),
+      units: [
+        { specId: 'ger_art', col: 1, row: 2, hp: 10 },
+        { specId: 'all_inf', col: 4, row: 2, hp: 10 },
+      ],
+    };
+    const initial = createScenarioState(scenario);
+    const art = initial.units[0]!;
+    const moved = moveUnit(initial, art.uid, 2, 2); // dist 2 from enemy at (4,2)
+    expect(moved.units[0]!.hasMoved).toBe(true);
+    expect(moved.units[0]!.hasActed).toBe(true);
+    expect(countUnactedUnits(moved, 'germany')).toEqual({ unacted: 0, total: 1 });
   });
 });

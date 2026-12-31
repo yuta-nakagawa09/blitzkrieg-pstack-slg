@@ -1,7 +1,7 @@
 "use client";
 
 import { getUnitSpec } from "@/data/units";
-import { getRankName } from "@/engine/combat";
+import { canUnitFireAfterMove, getRankName, isLongRangeUnit } from "@/engine/combat";
 import { canEvolveUnit } from "@/engine/gameState";
 import type { GameState, UnitInstance } from "@/engine/types";
 import { getUnitSpriteDataUrl } from "@/render/sprites";
@@ -25,6 +25,8 @@ export function UnitInfoCard({
   const fuelPct = Math.round((unit.fuel / spec.maxFuel) * 100);
   const xpPct = Math.min(100, Math.round(((unit.xp % 100) / 100) * 100));
   const evolveTarget = spec.evolveTo ? getUnitSpec(spec.evolveTo) : null;
+  const showNoMoveFireTag =
+    spec.weapons.length > 0 && (isLongRangeUnit(spec) || !canUnitFireAfterMove(spec));
 
   return (
     <div className={`card panel-box ${variant === "hovered" ? "hovered-unit-card" : ""}`}>
@@ -53,6 +55,7 @@ export function UnitInfoCard({
           </span>
         ) : null}
         {spec.canCapture ? <span className="capture-capable-tag">拠点占領可</span> : null}
+        {showNoMoveFireTag ? <span className="no-move-fire-tag">移動後攻撃不可</span> : null}
       </div>
       <div className="bar-row">
         <span className="bar-lbl">戦力</span>

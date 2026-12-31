@@ -77,5 +77,3 @@ export const SCENARIO_1: ScenarioDef = {
     { specId: 'all_blenheim', col: 14, row: 3 },
   ],
 };
-
-export const SCENARIOS: ScenarioDef[] = [SCENARIO_1];

@@ -363,7 +363,14 @@ export class MapCanvasRenderer {
     }
   }
 
-  private drawUnit(unit: UnitInstance, cx: number, cy: number, r: number, isSelected: boolean): void {
+  private drawUnit(
+    unit: UnitInstance,
+    cx: number,
+    cy: number,
+    r: number,
+    isSelected: boolean,
+    showActedState: boolean
+  ): void {
     const ctx = this.ctx;
     const spec = getUnitSpec(unit.specId);
     const scale = r >= 26 ? 2 : 1;
@@ -371,7 +378,7 @@ export class MapCanvasRenderer {
     const drawSize = Math.round(r * 1.18);
 
     ctx.save();
-    if (unit.hasActed) {
+    if (showActedState) {
       ctx.globalAlpha = 0.62;
     }
 
@@ -424,7 +431,7 @@ export class MapCanvasRenderer {
     }
 
     // Bottom-left "E" (End) badge for acted units
-    if (unit.hasActed) {
+    if (showActedState) {
       const ew = r >= 30 ? 15 : 13;
       const eh = r >= 30 ? 14 : 12;
       const ex = cx - r * 0.14 - ew;
@@ -449,10 +456,10 @@ export class MapCanvasRenderer {
     ctx.fillRect(px, py, plateW, plateH);
     ctx.strokeStyle =
       unit.faction === 'germany'
-        ? unit.hasActed
+        ? showActedState
           ? '#597a99'
           : '#7bc0ff'
-        : unit.hasActed
+        : showActedState
         ? '#8f5754'
         : '#ff948d';
     ctx.lineWidth = 1;
@@ -576,7 +583,14 @@ export class MapCanvasRenderer {
         continue;
       }
       const { x, y } = hexToPixel(unit.col, unit.row, r, this.originX, this.originY);
-      this.drawUnit(unit, x, y, r, unit.uid === view.selectedUnitUid);
+      this.drawUnit(
+        unit,
+        x,
+        y,
+        r,
+        unit.uid === view.selectedUnitUid,
+        unit.hasActed && unit.faction === state.activeFaction
+      );
 
       if (view.canCaptureSelectedTile && unit.uid === view.selectedUnitUid) {
         this.traceHex(x, y, r - 2);
