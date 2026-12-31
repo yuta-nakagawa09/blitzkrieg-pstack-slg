@@ -16,6 +16,7 @@ import { canAttackTarget, forecastCombat, getAttackableTargets, isLongRangeUnit 
 import {
   attackUnit,
   canEvolveUnit,
+  canProduceAtTile,
   captureTile,
   countUnactedUnits,
   createScenarioState,
@@ -26,6 +27,7 @@ import {
   getFactionIncome,
   getMergePreview,
   getResuppliableNeighbors,
+  isHomeProductionFacility,
   MAX_UNIT_HP,
   mergeUnits,
   moveUnit,
@@ -446,16 +448,24 @@ export function BlitzkriegGame() {
         setState(committed);
       }
 
-      if (
-        !clickedUnit &&
-        clickedTile &&
-        clickedTile.owner === "germany" &&
-        (clickedTile.terrain === "factory" || clickedTile.terrain === "airport")
-      ) {
+      if (!clickedUnit && clickedTile && canProduceAtTile(cur, clickedTile, "germany")) {
         setSelectedUnitUid(null);
         setSelectedFacility({ col: clickedTile.col, row: clickedTile.row });
         setProduceModalOpen(true);
         sfx.select();
+        return;
+      }
+
+      if (
+        !clickedUnit &&
+        clickedTile &&
+        clickedTile.owner === "germany" &&
+        getTerrainSpec(clickedTile.terrain).producesDomain !== null
+      ) {
+        setSelectedUnitUid(null);
+        setSelectedFacility({ col: clickedTile.col, row: clickedTile.row });
+        setProduceModalOpen(false);
+        sfx.cursor();
         return;
       }
 
@@ -563,9 +573,7 @@ export function BlitzkriegGame() {
     !selectedUnit &&
     !aiBusy &&
     facilityTile !== undefined &&
-    facilityTile.owner === "germany" &&
-    (facilityTile.terrain === "factory" || facilityTile.terrain === "airport") &&
-    !getUnitAt(state, facilityTile.col, facilityTile.row);
+    canProduceAtTile(state, facilityTile, "germany");
 
   let hintText = "歩兵を中立/敵拠点へ移動して占領 / 行動終了した部隊には左下に E マーク表示";
   if (capturePreview && selectedUnit) {
@@ -590,7 +598,16 @@ export function BlitzkriegGame() {
       hintText = `青マス:移動先 / 赤枠:攻撃対象${mergeHint} / 行動後は「待機」`;
     }
   } else if (canProduceHere && facilityTile) {
-    hintText = `${getTerrainSpec(facilityTile.terrain).name}(${facilityTile.col},${facilityTile.row}) 選択中`;
+    hintText = `${getTerrainSpec(facilityTile.terrain).name}(${facilityTile.col},${facilityTile.row}) 選択中（初期拠点・生産可）`;
+  } else if (
+    !selectedUnit &&
+    !aiBusy &&
+    facilityTile &&
+    getTerrainSpec(facilityTile.terrain).producesDomain !== null &&
+    facilityTile.owner === "germany" &&
+    !isHomeProductionFacility(facilityTile, "germany")
+  ) {
+    hintText = `${getTerrainSpec(facilityTile.terrain).name}(${facilityTile.col},${facilityTile.row}) は占領拠点のため生産不可（補給・修理専用）`;
   }
 
   const handleCaptureSelected = () => {
@@ -897,7 +914,12 @@ export function BlitzkriegGame() {
                   className="cmd-btn primary"
                   onClick={() => setProduceModalOpen(true)}
                 >
-                  {facilityTile.terrain === "airport" ? "航空機を生産" : "陸軍を生産"}
+                  {(() => {
+                    const domain = getTerrainSpec(facilityTile.terrain).producesDomain;
+                    if (domain === "air") return "航空機を生産";
+                    if (domain === "sea") return "艦船を生産";
+                    return "陸軍を生産";
+                  })()}
                 </button>
               ) : null}
             </div>
@@ -934,6 +956,19 @@ export function BlitzkriegGame() {
                   <div className="unit-sub">
                     収入 +{getTerrainSpec(inspectTile.terrain).income}/T　占領度{" "}
                     {inspectTile.captureProgress}/{inspectTile.maxCapture}
+                  </div>
+                ) : null}
+                {getTerrainSpec(inspectTile.terrain).producesDomain !== null ? (
+                  <div className="facility-tag-row">
+                    {isHomeProductionFacility(inspectTile, "germany") ? (
+                      <span className="facility-tag home">生産可（初期拠点）</span>
+                    ) : inspectTile.owner === "germany" ? (
+                      <span className="facility-tag supply-only">補給専用（占領拠点）</span>
+                    ) : inspectTile.owner === null ? (
+                      <span className="facility-tag supply-only">補給専用（中立）</span>
+                    ) : (
+                      <span className="facility-tag enemy-base">占領後は補給専用</span>
+                    )}
                   </div>
                 ) : null}
                 {getTerrainSpec(inspectTile.terrain).capturable && inspectTile.owner !== "germany" ? (
@@ -1066,7 +1101,7 @@ export function BlitzkriegGame() {
       {modals.showProductionModal &&
       selectedFacility &&
       facilityTile &&
-      (facilityTile.terrain === "factory" || facilityTile.terrain === "airport") ? (
+      canProduceAtTile(state, facilityTile, "germany") ? (
         <ProductionModal
           facilityType={facilityTile.terrain}
           funds={state.funds.germany}

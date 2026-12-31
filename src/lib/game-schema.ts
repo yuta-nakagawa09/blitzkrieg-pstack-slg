@@ -44,14 +44,20 @@ const moveCostSchema = z.object({
   naval: moveCostValueSchema,
 });
 
-export const terrainSpecSchema = z.object({
-  id: terrainTypeSchema,
-  name: z.string().min(1),
-  defense: z.number().min(0).max(0.8),
-  income: z.number().int().min(0),
-  capturable: z.boolean(),
-  moveCost: moveCostSchema,
-});
+export const terrainSpecSchema = z
+  .object({
+    id: terrainTypeSchema,
+    name: z.string().min(1),
+    defense: z.number().min(0).max(0.8),
+    income: z.number().int().min(0),
+    capturable: z.boolean(),
+    producesDomain: domainSchema.nullable(),
+    moveCost: moveCostSchema,
+  })
+  .refine(
+    (t) => t.producesDomain === null || t.capturable,
+    { message: 'production terrain must be capturable' }
+  );
 
 export const weaponSpecSchema = z
   .object({

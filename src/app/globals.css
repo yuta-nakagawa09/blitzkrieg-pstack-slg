@@ -809,6 +809,40 @@ body {
   background: #236348;
 }
 
+.facility-tag-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 5px;
+}
+
+.facility-tag {
+  display: inline-flex;
+  align-items: center;
+  font-size: 10px;
+  font-weight: 800;
+  padding: 1px 6px;
+  border: 1px solid transparent;
+}
+
+.facility-tag.home {
+  background: #1c3a25;
+  border-color: #ffd166;
+  color: #ffe8a3;
+}
+
+.facility-tag.supply-only {
+  background: #283033;
+  border-color: #8a9ea8;
+  color: #d6e4ea;
+}
+
+.facility-tag.enemy-base {
+  background: #3b201e;
+  border-color: #d47b6a;
+  color: #ffd3c8;
+}
+
 .capture-tip {
   margin-top: 6px;
   padding: 4px 6px;

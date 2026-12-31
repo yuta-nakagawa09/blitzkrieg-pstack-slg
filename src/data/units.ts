@@ -1,4 +1,5 @@
-import type { Faction, UnitSpec } from '@/engine/types';
+import { getTerrainSpec } from '@/data/terrains';
+import type { Domain, Faction, TerrainType, UnitSpec } from '@/engine/types';
 
 export const UNITS: Record<string, UnitSpec> = {
   // ===== GERMANY (1939-1940) =====
@@ -518,7 +519,12 @@ export function getUnitSpec(specId: string): UnitSpec {
   return spec;
 }
 
-export function getProducibleUnits(faction: Faction, facility: 'factory' | 'airport'): UnitSpec[] {
-  const targetDomain = facility === 'airport' ? 'air' : 'land';
-  return Object.values(UNITS).filter((u) => u.faction === faction && u.domain === targetDomain);
+export function getProducibleUnitsByDomain(faction: Faction, domain: Domain): UnitSpec[] {
+  return Object.values(UNITS).filter((u) => u.faction === faction && u.domain === domain);
+}
+
+export function getProducibleUnits(faction: Faction, facility: TerrainType): UnitSpec[] {
+  const producesDomain = getTerrainSpec(facility).producesDomain;
+  if (!producesDomain) return [];
+  return getProducibleUnitsByDomain(faction, producesDomain);
 }

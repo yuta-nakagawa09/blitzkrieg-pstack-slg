@@ -1,10 +1,12 @@
 "use client";
 
+import { getTerrainSpec } from "@/data/terrains";
 import { getProducibleUnits } from "@/data/units";
+import type { TerrainType } from "@/engine/types";
 import { getUnitSpriteDataUrl } from "@/render/sprites";
 
 export interface ProductionModalProps {
-  facilityType: "factory" | "airport";
+  facilityType: TerrainType;
   funds: number;
   onProduce: (specId: string) => void;
   onClose: () => void;
@@ -17,13 +19,20 @@ export function ProductionModal({
   onClose,
 }: ProductionModalProps) {
   const specs = getProducibleUnits("germany", facilityType);
+  const producesDomain = getTerrainSpec(facilityType).producesDomain;
+  const headingLabel =
+    producesDomain === "air"
+      ? "空港 — 航空機生産"
+      : producesDomain === "sea"
+      ? "港湾 — 海軍兵器生産"
+      : "工場 — 陸軍兵器生産";
 
   return (
     <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="兵器生産">
       <div className="modal-box panel-box">
         <div className="modal-head">
           <h2>
-            {facilityType === "airport" ? "空港 — 航空機生産" : "工場 — 陸軍兵器生産"}（資金: {funds}）
+            {headingLabel}（資金: {funds}）
           </h2>
           <button type="button" className="cmd-btn" onClick={onClose}>
             閉じる

@@ -7,6 +7,7 @@ export const TERRAINS: Record<TerrainType, TerrainSpec> = {
     defense: 0.05,
     income: 0,
     capturable: false,
+    producesDomain: null,
     moveCost: { foot: 1, tracked: 1, wheeled: 1.5, air: 1, naval: Infinity },
   },
   road: {
@@ -15,6 +16,7 @@ export const TERRAINS: Record<TerrainType, TerrainSpec> = {
     defense: 0,
     income: 0,
     capturable: false,
+    producesDomain: null,
     moveCost: { foot: 1, tracked: 1, wheeled: 1, air: 1, naval: Infinity },
   },
   bridge: {
@@ -23,6 +25,7 @@ export const TERRAINS: Record<TerrainType, TerrainSpec> = {
     defense: 0,
     income: 0,
     capturable: false,
+    producesDomain: null,
     moveCost: { foot: 1, tracked: 1, wheeled: 1, air: 1, naval: Infinity },
   },
   river: {
@@ -31,6 +34,7 @@ export const TERRAINS: Record<TerrainType, TerrainSpec> = {
     defense: 0,
     income: 0,
     capturable: false,
+    producesDomain: null,
     moveCost: { foot: Infinity, tracked: Infinity, wheeled: Infinity, air: 1, naval: Infinity },
   },
   forest: {
@@ -39,6 +43,7 @@ export const TERRAINS: Record<TerrainType, TerrainSpec> = {
     defense: 0.25,
     income: 0,
     capturable: false,
+    producesDomain: null,
     moveCost: { foot: 1.5, tracked: 2, wheeled: 3, air: 1, naval: Infinity },
   },
   mountain: {
@@ -47,6 +52,7 @@ export const TERRAINS: Record<TerrainType, TerrainSpec> = {
     defense: 0.35,
     income: 0,
     capturable: false,
+    producesDomain: null,
     moveCost: { foot: 3, tracked: Infinity, wheeled: Infinity, air: 1, naval: Infinity },
   },
   city: {
@@ -55,6 +61,7 @@ export const TERRAINS: Record<TerrainType, TerrainSpec> = {
     defense: 0.30,
     income: 100,
     capturable: true,
+    producesDomain: null,
     moveCost: { foot: 1, tracked: 1, wheeled: 1, air: 1, naval: Infinity },
   },
   factory: {
@@ -63,6 +70,7 @@ export const TERRAINS: Record<TerrainType, TerrainSpec> = {
     defense: 0.30,
     income: 150,
     capturable: true,
+    producesDomain: 'land',
     moveCost: { foot: 1, tracked: 1, wheeled: 1, air: 1, naval: Infinity },
   },
   airport: {
@@ -71,6 +79,7 @@ export const TERRAINS: Record<TerrainType, TerrainSpec> = {
     defense: 0.15,
     income: 150,
     capturable: true,
+    producesDomain: 'air',
     moveCost: { foot: 1, tracked: 1, wheeled: 1, air: 1, naval: Infinity },
   },
   hq: {
@@ -79,6 +88,7 @@ export const TERRAINS: Record<TerrainType, TerrainSpec> = {
     defense: 0.40,
     income: 200,
     capturable: true,
+    producesDomain: null,
     moveCost: { foot: 1, tracked: 1, wheeled: 1, air: 1, naval: Infinity },
   },
 };
