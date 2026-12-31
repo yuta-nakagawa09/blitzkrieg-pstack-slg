@@ -1,0 +1,31 @@
+name: "Scenario / Unit Update"
+description: "新しい作戦マップ・兵器ユニット・進化ツリー・バランス調整を依頼するテンプレート"
+title: "[data]: "
+labels: ["factory", "content"]
+body:
+  - type: dropdown
+    id: target
+    attributes:
+      label: 対象データ
+      options:
+        - 新規シナリオ（マップ追加）
+        - 兵器ユニット追加・進化ツリー
+        - 戦闘バランス・地形防御調整
+    validations:
+      required: true
+  - type: textarea
+    id: spec
+    attributes:
+      label: 追加・変更内容の詳細
+      description: マップ寸法、陣営、ユニット性能、進化条件、victory/majorVictoryターンなど
+    validations:
+      required: true
+  - type: textarea
+    id: validation
+    attributes:
+      label: 検証チェック
+      value: |
+        - [ ] `npm run validate:data` がパスすること（重複・進入不可配置・`evolveTo` 整合性）
+        - [ ] `npm run test` がパスすること
+    validations:
+      required: true

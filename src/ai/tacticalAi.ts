@@ -1,0 +1,302 @@
+import { getTerrainSpec } from '@/data/terrains';
+import { getProducibleUnits, getUnitSpec } from '@/data/units';
+import { forecastCombat, getAttackableTargets } from '@/engine/combat';
+import { canCaptureTile, canEvolveUnit } from '@/engine/gameState';
+import { hexDistance, hexKey } from '@/engine/hex';
+import { computeReachableHexes, getTileAt, getUnitAt } from '@/engine/movement';
+import type { Faction, GameState, HexCoord, HexTile, UnitInstance } from '@/engine/types';
+
+export type AiAction =
+  | { type: 'move_and_attack'; uid: string; moveTo?: HexCoord; targetUid: string }
+  | { type: 'move_and_capture'; uid: string; moveTo?: HexCoord }
+  | { type: 'move_and_wait'; uid: string; moveTo: HexCoord }
+  | { type: 'evolve'; uid: string }
+  | { type: 'produce'; specId: string; col: number; row: number }
+  | { type: 'wait'; uid: string }
+  | { type: 'end_turn' };
+
+function findNearestObjective(state: GameState, unit: UnitInstance, faction: Faction): HexCoord | null {
+  const enemy: Faction = faction === 'germany' ? 'allies' : 'germany';
+  const spec = getUnitSpec(unit.specId);
+  let bestCoord: HexCoord | null = null;
+  let bestScore = Infinity;
+
+  for (const tile of state.tiles) {
+    const tSpec = getTerrainSpec(tile.terrain);
+    if (!tSpec.capturable) continue;
+    if (tile.owner === faction) continue;
+
+    const dist = hexDistance({ col: unit.col, row: unit.row }, { col: tile.col, row: tile.row });
+    let priority = dist;
+    if (tile.terrain === 'hq' && tile.owner === enemy) {
+      priority = dist * 0.65;
+    } else if (tile.owner === null) {
+      priority = dist * 0.85;
+    }
+    if (spec.canCapture && tile.owner !== faction) {
+      priority -= 1.0;
+    }
+    if (priority < bestScore) {
+      bestScore = priority;
+      bestCoord = { col: tile.col, row: tile.row };
+    }
+  }
+
+  if (!bestCoord) {
+    for (const other of state.units) {
+      if (other.faction !== enemy) continue;
+      const dist = hexDistance({ col: unit.col, row: unit.row }, { col: other.col, row: other.row });
+      if (dist < bestScore) {
+        bestScore = dist;
+        bestCoord = { col: other.col, row: other.row };
+      }
+    }
+  }
+
+  return bestCoord;
+}
+
+function findNearestFriendlyBase(state: GameState, unit: UnitInstance): HexTile | null {
+  const spec = getUnitSpec(unit.specId);
+  let best: HexTile | null = null;
+  let bestDist = Infinity;
+  for (const tile of state.tiles) {
+    if (tile.owner !== unit.faction) continue;
+    const ok =
+      spec.domain === 'air'
+        ? tile.terrain === 'airport'
+        : tile.terrain === 'city' || tile.terrain === 'factory' || tile.terrain === 'hq';
+    if (!ok) continue;
+    const occ = getUnitAt(state, tile.col, tile.row);
+    if (occ && occ.uid !== unit.uid) continue;
+    const d = hexDistance({ col: unit.col, row: unit.row }, { col: tile.col, row: tile.row });
+    if (d < bestDist) {
+      bestDist = d;
+      best = tile;
+    }
+  }
+  return best;
+}
+
+function evaluateUnitAction(state: GameState, unit: UnitInstance): AiAction | null {
+  const spec = getUnitSpec(unit.specId);
+  const faction = unit.faction;
+
+  if (canEvolveUnit(state, unit)) {
+    return { type: 'evolve', uid: unit.uid };
+  }
+
+  if (canCaptureTile(state, unit)) {
+    return { type: 'move_and_capture', uid: unit.uid };
+  }
+
+  const reachable = computeReachableHexes(state, unit);
+  const candidates: Array<{ col: number; row: number; moved: boolean }> = [
+    { col: unit.col, row: unit.row, moved: false },
+    ...Array.from(reachable.values()).map((n) => ({ col: n.col, row: n.row, moved: true })),
+  ];
+
+  const outOfAmmo =
+    spec.weapons.length > 0 && spec.weapons.every((_, i) => (unit.ammo[i] ?? 0) <= 0);
+  const needsResupply =
+    unit.hp <= 3 || unit.fuel <= Math.ceil(spec.maxFuel * 0.28) || outOfAmmo;
+
+  if (needsResupply) {
+    const base = findNearestFriendlyBase(state, unit);
+    if (base) {
+      if (unit.col === base.col && unit.row === base.row) {
+        return { type: 'wait', uid: unit.uid };
+      }
+      let bestMove: HexCoord | null = null;
+      let bestDist = hexDistance({ col: unit.col, row: unit.row }, { col: base.col, row: base.row });
+      for (const n of reachable.values()) {
+        const d = hexDistance({ col: n.col, row: n.row }, { col: base.col, row: base.row });
+        if (d < bestDist) {
+          bestDist = d;
+          bestMove = { col: n.col, row: n.row };
+        }
+      }
+      if (bestMove) {
+        return { type: 'move_and_wait', uid: unit.uid, moveTo: bestMove };
+      }
+    }
+  }
+
+  if (spec.canCapture) {
+    let bestCap: { col: number; row: number; priority: number } | null = null;
+    for (const c of candidates) {
+      if (!c.moved) continue;
+      const tile = getTileAt(state, c.col, c.row);
+      if (!tile) continue;
+      const tSpec = getTerrainSpec(tile.terrain);
+      if (tSpec.capturable && tile.owner !== faction) {
+        const priority = tile.terrain === 'hq' ? 100 : tile.terrain === 'factory' ? 40 : 25;
+        if (!bestCap || priority > bestCap.priority) {
+          bestCap = { col: c.col, row: c.row, priority };
+        }
+      }
+    }
+    if (bestCap) {
+      return { type: 'move_and_capture', uid: unit.uid, moveTo: { col: bestCap.col, row: bestCap.row } };
+    }
+  }
+
+  let bestAttack: {
+    score: number;
+    moveTo?: HexCoord;
+    targetUid: string;
+  } | null = null;
+
+  for (const c of candidates) {
+    if (c.moved && !spec.canMoveAndFire) continue;
+    const virtualUnit: UnitInstance = { ...unit, col: c.col, row: c.row };
+    const targets = getAttackableTargets(state, virtualUnit, c.moved);
+    const tile = getTileAt(state, c.col, c.row);
+    const defBonus = tile ? getTerrainSpec(tile.terrain).defense * 12 : 0;
+
+    for (const target of targets) {
+      const fc = forecastCombat(state, virtualUnit, target);
+      if (!fc) continue;
+      const targetSpec = getUnitSpec(target.specId);
+      const killBonus = fc.defenderSurvivesHp <= 0 ? 45 : 0;
+      const selfLossPenalty = fc.expectedDefenderDmg * (spec.cost / 220) + (fc.attackerSurvivesHp <= 0 ? 60 : 0);
+      const dmgValue = fc.expectedAttackerDmg * (targetSpec.cost / 160);
+      const score = dmgValue + killBonus + defBonus - selfLossPenalty;
+
+      if (score > -4 && (!bestAttack || score > bestAttack.score)) {
+        bestAttack = {
+          score,
+          moveTo: c.moved ? { col: c.col, row: c.row } : undefined,
+          targetUid: target.uid,
+        };
+      }
+    }
+  }
+
+  if (bestAttack) {
+    return {
+      type: 'move_and_attack',
+      uid: unit.uid,
+      moveTo: bestAttack.moveTo,
+      targetUid: bestAttack.targetUid,
+    };
+  }
+
+  const objective = findNearestObjective(state, unit, faction);
+  if (objective && reachable.size > 0) {
+    let bestMove: HexCoord | null = null;
+    let bestScore = -Infinity;
+    const currentDist = hexDistance({ col: unit.col, row: unit.row }, objective);
+
+    for (const n of reachable.values()) {
+      const d = hexDistance({ col: n.col, row: n.row }, objective);
+      const tile = getTileAt(state, n.col, n.row);
+      const defBonus = tile ? getTerrainSpec(tile.terrain).defense * 2 : 0;
+      const progress = (currentDist - d) * 4;
+      const score = progress + defBonus - n.cost * 0.1;
+      if (d < currentDist && score > bestScore) {
+        bestScore = score;
+        bestMove = { col: n.col, row: n.row };
+      }
+    }
+    if (bestMove) {
+      return { type: 'move_and_wait', uid: unit.uid, moveTo: bestMove };
+    }
+  }
+
+  return { type: 'wait', uid: unit.uid };
+}
+
+function planProduction(state: GameState, faction: Faction): AiAction | null {
+  const funds = state.funds[faction];
+  if (funds < 250) return null;
+
+  const friendlyUnits = state.units.filter((u) => u.faction === faction);
+  const enemyUnits = state.units.filter((u) => u.faction !== faction);
+  const infCount = friendlyUnits.filter((u) => getUnitSpec(u.specId).canCapture).length;
+  const enemyAirCount = enemyUnits.filter((u) => getUnitSpec(u.specId).domain === 'air').length;
+  const friendlyAaCount = friendlyUnits.filter((u) => {
+    const c = getUnitSpec(u.specId).category;
+    return c === 'aa' || c === 'fighter';
+  }).length;
+
+  const emptyFacilities = state.tiles.filter(
+    (t) =>
+      t.owner === faction &&
+      (t.terrain === 'factory' || t.terrain === 'airport') &&
+      !getUnitAt(state, t.col, t.row)
+  );
+  if (emptyFacilities.length === 0) return null;
+
+  const isAllies = faction === 'allies';
+  const infId = isAllies ? 'all_inf' : 'ger_inf';
+  const aaId = isAllies ? 'all_aa' : 'ger_flak';
+  const lightTankId = isAllies ? 'all_r35' : 'ger_pz2';
+  const medTankId = isAllies ? 'all_s35' : 'ger_pz3';
+  const artId = isAllies ? 'all_art' : 'ger_art';
+  const fighterId = isAllies ? 'all_hurricane' : 'ger_bf109';
+  const bomberId = isAllies ? 'all_blenheim' : 'ger_ju87';
+
+  for (const fac of emptyFacilities) {
+    if (fac.terrain === 'factory') {
+      const options = getProducibleUnits(faction, 'factory');
+      const canBuy = (id: string) => options.some((o) => o.id === id && o.cost <= funds);
+
+      let chosen: string | null = null;
+      if (infCount < 2 && canBuy(infId)) chosen = infId;
+      else if (enemyAirCount > 0 && friendlyAaCount < 2 && canBuy(aaId)) chosen = aaId;
+      else if (canBuy(medTankId) && friendlyUnits.length >= 5) chosen = medTankId;
+      else if (canBuy(artId) && friendlyUnits.filter((u) => getUnitSpec(u.specId).category === 'artillery').length < 2)
+        chosen = artId;
+      else if (canBuy(lightTankId)) chosen = lightTankId;
+      else if (canBuy(infId)) chosen = infId;
+
+      if (chosen) {
+        return { type: 'produce', specId: chosen, col: fac.col, row: fac.row };
+      }
+    } else if (fac.terrain === 'airport') {
+      const options = getProducibleUnits(faction, 'airport');
+      const canBuy = (id: string) => options.some((o) => o.id === id && o.cost <= funds);
+
+      let chosen: string | null = null;
+      if (enemyAirCount > 0 && friendlyAaCount < 2 && canBuy(fighterId)) chosen = fighterId;
+      else if (canBuy(bomberId)) chosen = bomberId;
+      else if (canBuy(fighterId)) chosen = fighterId;
+
+      if (chosen) {
+        return { type: 'produce', specId: chosen, col: fac.col, row: fac.row };
+      }
+    }
+  }
+
+  return null;
+}
+
+export function planNextAiAction(state: GameState): AiAction {
+  if (state.result !== 'ongoing') {
+    return { type: 'end_turn' };
+  }
+  const faction = state.activeFaction;
+
+  const readyUnits = state.units
+    .filter((u) => u.faction === faction && !u.hasActed)
+    .sort((a, b) => {
+      const sa = getUnitSpec(a.specId);
+      const sb = getUnitSpec(b.specId);
+      const prio = (c: string) =>
+        c === 'artillery' ? 0 : c === 'fighter' ? 1 : c === 'bomber' ? 2 : c === 'aa' ? 3 : c === 'armor' ? 4 : 5;
+      return prio(sa.category) - prio(sb.category) || hexKey(a.col, a.row).localeCompare(hexKey(b.col, b.row));
+    });
+
+  const firstUnit = readyUnits[0];
+  if (firstUnit) {
+    const action = evaluateUnitAction(state, firstUnit);
+    if (action) return action;
+    return { type: 'wait', uid: firstUnit.uid };
+  }
+
+  const prod = planProduction(state, faction);
+  if (prod) return prod;
+
+  return { type: 'end_turn' };
+}

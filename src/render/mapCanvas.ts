@@ -1,0 +1,567 @@
+import { getUnitSpec } from '@/data/units';
+import { getUnitRank } from '@/engine/combat';
+import { getHexCorners, getNeighbors, hexKey, hexToPixel, pixelToHex } from '@/engine/hex';
+import type { ReachableNode } from '@/engine/movement';
+import type { Faction, GameState, HexCoord, HexTile, UnitInstance } from '@/engine/types';
+import { computeVisibleHexes } from '@/engine/visibility';
+import { getUnitSpriteCanvas } from '@/render/sprites';
+
+export interface MapViewState {
+  selectedUnitUid: string | null;
+  hoveredHex: HexCoord | null;
+  reachable: Map<string, ReachableNode>;
+  attackableUids: Set<string>;
+  selectedFacility: HexCoord | null;
+  pulseTime: number;
+}
+
+const SQRT3 = Math.sqrt(3);
+
+export class MapCanvasRenderer {
+  private canvas: HTMLCanvasElement;
+  private ctx: CanvasRenderingContext2D;
+  private radius = 34;
+  private panX = 0;
+  private panY = 0;
+  private originX = 48;
+  private originY = 48;
+  private widthCss = 800;
+  private heightCss = 560;
+  private dpr = 1;
+
+  constructor(canvas: HTMLCanvasElement) {
+    this.canvas = canvas;
+    const context = canvas.getContext('2d');
+    if (!context) {
+      throw new Error('2D canvas context unavailable');
+    }
+    this.ctx = context;
+  }
+
+  public getRadius(): number {
+    return this.radius;
+  }
+
+  public setZoom(nextRadius: number): void {
+    this.radius = Math.max(20, Math.min(54, Math.round(nextRadius)));
+  }
+
+  public panBy(dx: number, dy: number): void {
+    this.panX += dx;
+    this.panY += dy;
+  }
+
+  public fitToState(state: GameState): void {
+    const fitRW = (this.widthCss - 24) / ((state.width - 1) * 1.5 + 2);
+    const fitRH = (this.heightCss - 24) / ((state.height + 0.5) * SQRT3 + 0.4);
+    this.radius = Math.max(22, Math.min(44, Math.floor(Math.min(fitRW, fitRH))));
+    this.panX = 0;
+    this.panY = 0;
+    this.updateOrigin(state);
+  }
+
+  private updateOrigin(state: GameState): void {
+    const mapW = (state.width - 1) * this.radius * 1.5 + this.radius * 2;
+    const mapH = (state.height - 0.5) * this.radius * SQRT3 + this.radius * SQRT3;
+    this.originX = Math.round((this.widthCss - mapW) / 2 + this.radius + this.panX);
+    this.originY = Math.round((this.heightCss - mapH) / 2 + (this.radius * SQRT3) / 2 + this.panY);
+  }
+
+  public resize(state: GameState): void {
+    const rect = this.canvas.getBoundingClientRect();
+    this.widthCss = Math.max(300, Math.floor(rect.width));
+    this.heightCss = Math.max(260, Math.floor(rect.height));
+    this.dpr = Math.min(2, window.devicePixelRatio || 1);
+    this.canvas.width = Math.floor(this.widthCss * this.dpr);
+    this.canvas.height = Math.floor(this.heightCss * this.dpr);
+    this.updateOrigin(state);
+  }
+
+  public screenToHex(clientX: number, clientY: number, state: GameState): HexCoord | null {
+    const rect = this.canvas.getBoundingClientRect();
+    const px = clientX - rect.left;
+    const py = clientY - rect.top;
+    this.updateOrigin(state);
+    const coord = pixelToHex(px, py, this.radius, this.originX, this.originY);
+    if (coord.col < 0 || coord.col >= state.width || coord.row < 0 || coord.row >= state.height) {
+      return null;
+    }
+    return coord;
+  }
+
+  private traceHex(cx: number, cy: number, r: number): void {
+    const corners = getHexCorners(cx, cy, r);
+    const first = corners[0];
+    if (!first) return;
+    this.ctx.beginPath();
+    this.ctx.moveTo(first.x, first.y);
+    for (let i = 1; i < corners.length; i++) {
+      const c = corners[i];
+      if (c) this.ctx.lineTo(c.x, c.y);
+    }
+    this.ctx.closePath();
+  }
+
+  private drawFactionFlag(cx: number, cy: number, owner: Faction | null, r: number): void {
+    const ctx = this.ctx;
+    const flagColor = owner === 'germany' ? '#3d4a54' : owner === 'allies' ? '#586d38' : '#7b7869';
+    const emblem = owner === 'germany' ? '#e8edf2' : owner === 'allies' ? '#f3ecd8' : '#d2c9b0';
+    ctx.strokeStyle = '#181a18';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(cx - r * 0.18, cy - r * 0.05);
+    ctx.lineTo(cx - r * 0.18, cy - r * 0.56);
+    ctx.stroke();
+
+    ctx.fillStyle = flagColor;
+    ctx.fillRect(cx - r * 0.17, cy - r * 0.56, r * 0.36, r * 0.24);
+    ctx.strokeStyle = '#181a18';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(cx - r * 0.17, cy - r * 0.56, r * 0.36, r * 0.24);
+
+    ctx.fillStyle = emblem;
+    if (owner === 'germany') {
+      ctx.fillRect(cx - r * 0.04, cy - r * 0.51, r * 0.08, r * 0.14);
+      ctx.fillRect(cx - r * 0.09, cy - r * 0.47, r * 0.18, r * 0.06);
+    } else if (owner === 'allies') {
+      ctx.beginPath();
+      ctx.arc(cx + r * 0.01, cy - r * 0.44, r * 0.06, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  private drawTerrainDetail(state: GameState, tile: HexTile, cx: number, cy: number, r: number): void {
+    const ctx = this.ctx;
+    const seed = (tile.col * 31 + tile.row * 17) % 10;
+
+    switch (tile.terrain) {
+      case 'plain': {
+        ctx.fillStyle = '#6c8442';
+        ctx.fillRect(cx - r * 0.32 + seed, cy + r * 0.16, 4, 2);
+        ctx.fillRect(cx + r * 0.16 - seed * 0.6, cy - r * 0.26, 3, 2);
+        ctx.fillStyle = '#8fa35a';
+        ctx.fillRect(cx - r * 0.12, cy - r * 0.1, 2, 2);
+        break;
+      }
+      case 'forest': {
+        const trees: ReadonlyArray<readonly [number, number]> = [
+          [-0.24, -0.14],
+          [0.2, -0.18],
+          [0.02, 0.14],
+        ];
+        for (const [ox, oy] of trees) {
+          const tx = cx + ox * r;
+          const ty = cy + oy * r;
+          ctx.fillStyle = '#2d4721';
+          ctx.beginPath();
+          ctx.moveTo(tx, ty - r * 0.24);
+          ctx.lineTo(tx - r * 0.18, ty + r * 0.08);
+          ctx.lineTo(tx + r * 0.18, ty + r * 0.08);
+          ctx.closePath();
+          ctx.fill();
+          ctx.fillStyle = '#3f632d';
+          ctx.beginPath();
+          ctx.moveTo(tx, ty - r * 0.26);
+          ctx.lineTo(tx - r * 0.13, ty - r * 0.02);
+          ctx.lineTo(tx + r * 0.13, ty - r * 0.02);
+          ctx.closePath();
+          ctx.fill();
+          ctx.fillStyle = '#4e3924';
+          ctx.fillRect(tx - 1.5, ty + r * 0.08, 3, r * 0.1);
+        }
+        break;
+      }
+      case 'road': {
+        ctx.strokeStyle = '#b9ab8a';
+        ctx.lineWidth = Math.max(6, r * 0.28);
+        ctx.lineCap = 'round';
+        const neighbors = getNeighbors(tile.col, tile.row, state.width, state.height);
+        let drewLink = false;
+        for (const n of neighbors) {
+          const nt = state.tiles[n.row * state.width + n.col];
+          if (
+            nt &&
+            (nt.terrain === 'road' ||
+              nt.terrain === 'bridge' ||
+              nt.terrain === 'city' ||
+              nt.terrain === 'factory' ||
+              nt.terrain === 'hq')
+          ) {
+            const np = hexToPixel(n.col, n.row, r, this.originX, this.originY);
+            ctx.beginPath();
+            ctx.moveTo(cx, cy);
+            ctx.lineTo((cx + np.x) / 2, (cy + np.y) / 2);
+            ctx.stroke();
+            drewLink = true;
+          }
+        }
+        if (!drewLink) {
+          ctx.beginPath();
+          ctx.moveTo(cx - r * 0.45, cy);
+          ctx.lineTo(cx + r * 0.45, cy);
+          ctx.stroke();
+        }
+        ctx.strokeStyle = '#dfd3b5';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(cx, cy, r * 0.07, 0, Math.PI * 2);
+        ctx.stroke();
+        break;
+      }
+      case 'river': {
+        ctx.strokeStyle = '#6db2d8';
+        ctx.lineWidth = 2;
+        const waveShift = (tile.row % 2) * 3;
+        ctx.beginPath();
+        ctx.moveTo(cx - r * 0.4, cy - r * 0.12 + waveShift);
+        ctx.lineTo(cx - r * 0.1, cy - r * 0.18 + waveShift);
+        ctx.lineTo(cx + r * 0.2, cy - r * 0.08 + waveShift);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(cx - r * 0.25, cy + r * 0.22);
+        ctx.lineTo(cx + r * 0.05, cy + r * 0.16);
+        ctx.lineTo(cx + r * 0.35, cy + r * 0.26);
+        ctx.stroke();
+        break;
+      }
+      case 'bridge': {
+        ctx.fillStyle = '#336c94';
+        ctx.fillRect(cx - r * 0.55, cy - r * 0.72, r * 1.1, r * 1.44);
+        ctx.fillStyle = '#8b6a41';
+        ctx.fillRect(cx - r * 0.62, cy - r * 0.22, r * 1.24, r * 0.44);
+        ctx.strokeStyle = '#3e2d1a';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(cx - r * 0.62, cy - r * 0.22, r * 1.24, r * 0.44);
+        ctx.fillStyle = '#c29e6c';
+        for (let i = -3; i <= 3; i++) {
+          ctx.fillRect(cx + i * (r * 0.16) - 1, cy - r * 0.2, 2, r * 0.4);
+        }
+        break;
+      }
+      case 'mountain': {
+        ctx.fillStyle = '#66635b';
+        ctx.beginPath();
+        ctx.moveTo(cx - r * 0.08, cy - r * 0.45);
+        ctx.lineTo(cx - r * 0.52, cy + r * 0.32);
+        ctx.lineTo(cx + r * 0.32, cy + r * 0.32);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#858176';
+        ctx.beginPath();
+        ctx.moveTo(cx + r * 0.22, cy - r * 0.28);
+        ctx.lineTo(cx - r * 0.16, cy + r * 0.34);
+        ctx.lineTo(cx + r * 0.54, cy + r * 0.34);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#e6e4dd';
+        ctx.beginPath();
+        ctx.moveTo(cx - r * 0.08, cy - r * 0.45);
+        ctx.lineTo(cx - r * 0.2, cy - r * 0.18);
+        ctx.lineTo(cx - r * 0.05, cy - r * 0.22);
+        ctx.lineTo(cx + r * 0.04, cy - r * 0.16);
+        ctx.closePath();
+        ctx.fill();
+        break;
+      }
+      case 'city': {
+        ctx.fillStyle = '#d3cab3';
+        ctx.fillRect(cx - r * 0.42, cy - r * 0.04, r * 0.32, r * 0.32);
+        ctx.fillRect(cx + r * 0.04, cy + r * 0.02, r * 0.34, r * 0.28);
+        ctx.fillStyle = '#a44b3e';
+        ctx.beginPath();
+        ctx.moveTo(cx - r * 0.46, cy - r * 0.04);
+        ctx.lineTo(cx - r * 0.26, cy - r * 0.24);
+        ctx.lineTo(cx - r * 0.06, cy - r * 0.04);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#8e4036';
+        ctx.beginPath();
+        ctx.moveTo(cx, cy + r * 0.02);
+        ctx.lineTo(cx + r * 0.21, cy - r * 0.16);
+        ctx.lineTo(cx + r * 0.42, cy + r * 0.02);
+        ctx.closePath();
+        ctx.fill();
+        this.drawFactionFlag(cx + r * 0.05, cy + r * 0.12, tile.owner, r);
+        break;
+      }
+      case 'factory': {
+        ctx.fillStyle = '#5c5e61';
+        ctx.fillRect(cx - r * 0.44, cy - r * 0.06, r * 0.88, r * 0.38);
+        ctx.fillStyle = '#383a3d';
+        ctx.fillRect(cx - r * 0.34, cy - r * 0.36, r * 0.14, r * 0.3);
+        ctx.fillRect(cx - r * 0.1, cy - r * 0.28, r * 0.14, r * 0.22);
+        ctx.fillStyle = '#e5bd67';
+        ctx.fillRect(cx - r * 0.32, cy + r * 0.06, r * 0.14, r * 0.12);
+        ctx.fillRect(cx - r * 0.08, cy + r * 0.06, r * 0.14, r * 0.12);
+        ctx.fillRect(cx + r * 0.16, cy + r * 0.06, r * 0.14, r * 0.12);
+        this.drawFactionFlag(cx + r * 0.22, cy + r * 0.12, tile.owner, r);
+        break;
+      }
+      case 'airport': {
+        ctx.fillStyle = '#4e5559';
+        ctx.fillRect(cx - r * 0.56, cy - r * 0.16, r * 1.12, r * 0.32);
+        ctx.fillStyle = '#e8e4d4';
+        for (let i = -2; i <= 2; i++) {
+          ctx.fillRect(cx + i * r * 0.2 - 3, cy - 1.5, 6, 3);
+        }
+        ctx.fillStyle = '#8b8f8c';
+        ctx.fillRect(cx - r * 0.36, cy - r * 0.38, r * 0.3, r * 0.18);
+        this.drawFactionFlag(cx + r * 0.24, cy + r * 0.08, tile.owner, r);
+        break;
+      }
+      case 'hq': {
+        ctx.fillStyle = tile.owner === 'germany' ? '#4a5560' : '#58683e';
+        ctx.fillRect(cx - r * 0.44, cy - r * 0.08, r * 0.88, r * 0.42);
+        ctx.strokeStyle = '#181a18';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(cx - r * 0.44, cy - r * 0.08, r * 0.88, r * 0.42);
+        ctx.fillStyle = '#e7cf75';
+        ctx.fillRect(cx - r * 0.14, cy + r * 0.12, r * 0.28, r * 0.22);
+        for (let i = -2; i <= 2; i += 2) {
+          ctx.fillStyle = '#2d3133';
+          ctx.fillRect(cx + i * r * 0.16 - 4, cy - r * 0.18, 8, r * 0.1);
+        }
+        this.drawFactionFlag(cx + r * 0.08, cy + r * 0.02, tile.owner, r * 1.15);
+        break;
+      }
+    }
+
+    if (tile.maxCapture > 0 && tile.captureProgress < tile.maxCapture) {
+      const ratio = tile.captureProgress / tile.maxCapture;
+      const bw = r * 0.9;
+      ctx.fillStyle = '#181a18';
+      ctx.fillRect(cx - bw / 2, cy + r * 0.42, bw, 5);
+      ctx.fillStyle = '#f2c94c';
+      ctx.fillRect(cx - bw / 2 + 1, cy + r * 0.42 + 1, (bw - 2) * ratio, 3);
+    }
+  }
+
+  private terrainBaseColor(tile: HexTile): string {
+    switch (tile.terrain) {
+      case 'plain':
+        return '#7e994f';
+      case 'forest':
+        return '#5a793c';
+      case 'road':
+        return '#859855';
+      case 'river':
+        return '#336c94';
+      case 'bridge':
+        return '#336c94';
+      case 'mountain':
+        return '#7f7c6c';
+      case 'city':
+        return '#969680';
+      case 'factory':
+        return '#7e807b';
+      case 'airport':
+        return '#6d7a69';
+      case 'hq':
+        return tile.owner === 'germany' ? '#6d7782' : '#738258';
+    }
+  }
+
+  private drawUnit(unit: UnitInstance, cx: number, cy: number, r: number, isSelected: boolean): void {
+    const ctx = this.ctx;
+    const spec = getUnitSpec(unit.specId);
+    const scale = r >= 26 ? 2 : 1;
+    const sprite = getUnitSpriteCanvas(unit.specId, unit.faction, scale);
+    const drawSize = Math.round(r * 1.18);
+
+    ctx.save();
+    if (unit.hasActed) {
+      ctx.globalAlpha = 0.56;
+    }
+
+    ctx.fillStyle = 'rgba(0,0,0,0.34)';
+    ctx.beginPath();
+    ctx.ellipse(cx, cy + r * 0.28, r * 0.44, r * 0.16, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    const liftY = spec.domain === 'air' ? -r * 0.12 : 0;
+
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(sprite, Math.round(cx - drawSize / 2), Math.round(cy - drawSize / 2 + liftY), drawSize, drawSize);
+    ctx.restore();
+
+    if (isSelected) {
+      ctx.strokeStyle = '#ffd166';
+      ctx.lineWidth = 2.5;
+      this.traceHex(cx, cy, r - 3);
+      ctx.stroke();
+    }
+
+    const rank = getUnitRank(unit.xp);
+    if (rank > 0) {
+      ctx.fillStyle = '#181a18';
+      ctx.fillRect(cx - r * 0.52, cy - r * 0.54, rank * 7 + 4, 10);
+      ctx.fillStyle = rank >= 3 ? '#ff8b42' : '#ffd166';
+      ctx.font = 'bold 9px monospace';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('★'.repeat(rank), cx - r * 0.5, cy - r * 0.49);
+    }
+
+    const lowFuel = unit.fuel <= Math.ceil(spec.maxFuel * 0.25);
+    const lowAmmo =
+      spec.weapons.length > 0 && spec.weapons.some((w, i) => w.maxAmmo > 0 && (unit.ammo[i] ?? 0) <= 1);
+    if (lowFuel || lowAmmo) {
+      ctx.fillStyle = lowFuel ? '#ef476f' : '#f4a261';
+      ctx.beginPath();
+      ctx.arc(cx + r * 0.36, cy - r * 0.36, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#151515';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+
+    const plateW = r >= 30 ? 20 : 16;
+    const plateH = r >= 30 ? 14 : 12;
+    const px = cx + r * 0.14;
+    const py = cy + r * 0.14;
+    ctx.fillStyle = unit.faction === 'germany' ? '#1f2830' : '#2a331d';
+    ctx.fillRect(px, py, plateW, plateH);
+    ctx.strokeStyle = unit.hasActed ? '#7b807e' : '#e7dcc0';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(px, py, plateW, plateH);
+    ctx.fillStyle = unit.hp <= 3 ? '#ff6b6b' : '#fff8e7';
+    ctx.font = `bold ${r >= 30 ? 11 : 9}px monospace`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(String(unit.hp), px + plateW / 2, py + plateH / 2 + 0.5);
+  }
+
+  public render(state: GameState, view: MapViewState): void {
+    const ctx = this.ctx;
+    this.updateOrigin(state);
+
+    ctx.save();
+    ctx.scale(this.dpr, this.dpr);
+
+    ctx.fillStyle = '#1d2420';
+    ctx.fillRect(0, 0, this.widthCss, this.heightCss);
+
+    const visible = state.fogOfWar ? computeVisibleHexes(state, 'germany') : null;
+    const r = this.radius;
+
+    for (const tile of state.tiles) {
+      const { x, y } = hexToPixel(tile.col, tile.row, r, this.originX, this.originY);
+      this.traceHex(x, y, r - 0.5);
+      ctx.fillStyle = this.terrainBaseColor(tile);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(20, 26, 20, 0.38)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      this.drawTerrainDetail(state, tile, x, y, r);
+    }
+
+    const pulse = 0.5 + 0.5 * Math.sin(view.pulseTime * 0.006);
+    for (const node of view.reachable.values()) {
+      const { x, y } = hexToPixel(node.col, node.row, r, this.originX, this.originY);
+      this.traceHex(x, y, r - 2);
+      ctx.fillStyle = `rgba(56, 189, 248, ${0.22 + pulse * 0.08})`;
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(125, 211, 252, 0.85)';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+    }
+
+    if (view.selectedFacility) {
+      const { x, y } = hexToPixel(view.selectedFacility.col, view.selectedFacility.row, r, this.originX, this.originY);
+      this.traceHex(x, y, r - 2.5);
+      ctx.strokeStyle = '#ffd166';
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+    }
+
+    if (view.hoveredHex) {
+      const node = view.reachable.get(hexKey(view.hoveredHex.col, view.hoveredHex.row));
+      if (node && node.path.length > 1) {
+        ctx.strokeStyle = '#ffd166';
+        ctx.lineWidth = 4;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        node.path.forEach((p, idx) => {
+          const pt = hexToPixel(p.col, p.row, r, this.originX, this.originY);
+          if (idx === 0) ctx.moveTo(pt.x, pt.y);
+          else ctx.lineTo(pt.x, pt.y);
+        });
+        ctx.stroke();
+
+        const end = node.path[node.path.length - 1];
+        if (end) {
+          const ep = hexToPixel(end.col, end.row, r, this.originX, this.originY);
+          ctx.fillStyle = '#1f231e';
+          ctx.fillRect(ep.x - 16, ep.y - r * 0.56, 32, 14);
+          ctx.strokeStyle = '#ffd166';
+          ctx.lineWidth = 1;
+          ctx.strokeRect(ep.x - 16, ep.y - r * 0.56, 32, 14);
+          ctx.fillStyle = '#ffd166';
+          ctx.font = 'bold 10px monospace';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(`-${Math.ceil(node.cost)}`, ep.x, ep.y - r * 0.56 + 7);
+        }
+      }
+    }
+
+    if (visible) {
+      for (const tile of state.tiles) {
+        if (visible.has(hexKey(tile.col, tile.row))) continue;
+        const { x, y } = hexToPixel(tile.col, tile.row, r, this.originX, this.originY);
+        this.traceHex(x, y, r - 0.2);
+        ctx.fillStyle = 'rgba(12, 16, 15, 0.62)';
+        ctx.fill();
+      }
+    }
+
+    for (const unit of state.units) {
+      if (visible && unit.faction !== 'germany' && !visible.has(hexKey(unit.col, unit.row))) {
+        continue;
+      }
+      const { x, y } = hexToPixel(unit.col, unit.row, r, this.originX, this.originY);
+      this.drawUnit(unit, x, y, r, unit.uid === view.selectedUnitUid);
+
+      if (view.attackableUids.has(unit.uid)) {
+        this.traceHex(x, y, r - 2.5);
+        ctx.strokeStyle = `rgba(239, 68, 68, ${0.7 + pulse * 0.3})`;
+        ctx.lineWidth = 3;
+        ctx.stroke();
+
+        ctx.fillStyle = '#ff4d4f';
+        ctx.fillRect(x - 2, y - r * 0.65, 4, 9);
+        ctx.fillRect(x - 2, y + r * 0.65 - 9, 4, 9);
+        ctx.fillRect(x - r * 0.65, y - 2, 9, 4);
+        ctx.fillRect(x + r * 0.65 - 9, y - 2, 9, 4);
+      }
+    }
+
+    if (view.hoveredHex) {
+      const { x, y } = hexToPixel(view.hoveredHex.col, view.hoveredHex.row, r, this.originX, this.originY);
+      this.traceHex(x, y, r - 1.5);
+      ctx.strokeStyle = 'rgba(255, 248, 220, 0.8)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+
+    if (state.weather === 'rain') {
+      ctx.strokeStyle = 'rgba(200, 228, 255, 0.25)';
+      ctx.lineWidth = 1;
+      const offset = (view.pulseTime * 0.25) % 40;
+      for (let i = -40; i < this.widthCss + 40; i += 28) {
+        for (let j = -40; j < this.heightCss + 40; j += 36) {
+          const rx = i + j * 0.2 - offset * 0.5;
+          const ry = j + offset;
+          ctx.beginPath();
+          ctx.moveTo(rx, ry);
+          ctx.lineTo(rx - 6, ry + 14);
+          ctx.stroke();
+        }
+      }
+    }
+
+    ctx.restore();
+  }
+}

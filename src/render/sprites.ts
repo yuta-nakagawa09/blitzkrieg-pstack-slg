@@ -1,0 +1,264 @@
+import { getUnitSpec } from '@/data/units';
+import type { Faction, UnitCategory } from '@/engine/types';
+
+const SPRITE_GRIDS: Record<UnitCategory, string[]> = {
+  infantry: [
+    '................',
+    '......oooo......',
+    '.....obbhbo.....',
+    '.....obbbbo.....',
+    '.....oggggo.....',
+    '......oooo......',
+    '.....obbbbo.....',
+    '....obbhbbbo....',
+    '..ooobbbbbbooo..',
+    '.otttbbbbbbttto.',
+    '.....obssbo..o..',
+    '.....ob..bo.....',
+    '....oob..boo....',
+    '....ott..tto....',
+    '................',
+    '................',
+  ],
+  armor: [
+    '................',
+    '................',
+    '................',
+    '......ooooo.....',
+    '.....ohbbbboooo.',
+    '.....obwrbbttto.',
+    '.....obbbbboooo.',
+    '..ooosbbbbsssoo.',
+    '.ohbbbbbbbbbbbo.',
+    '.obbbbbhbbbbbbo.',
+    '.otttttttttttto.',
+    '.otgtgtgtgtgtgo.',
+    '..oooooooooooo..',
+    '................',
+    '................',
+    '................',
+  ],
+  artillery: [
+    '................',
+    '................',
+    '...........ooo..',
+    '.........ootto..',
+    '.......ootto....',
+    '......otbo......',
+    '.....obbbo......',
+    '....obhbbbo.....',
+    '...obbbbbbo.....',
+    '..otttbbbbso....',
+    '.ossssttttto....',
+    '..oo..otgtto....',
+    '.......oooo.....',
+    '................',
+    '................',
+    '................',
+  ],
+  aa: [
+    '................',
+    '............oo..',
+    '..........ooto..',
+    '........ootto...',
+    '......ootto.....',
+    '.....ohhbo......',
+    '....obbbbbo.....',
+    '....obwrbbo.....',
+    '...obbbbbbo.....',
+    '..otttttttto....',
+    '..otgtogtgto....',
+    '..oooooooooo....',
+    '................',
+    '................',
+    '................',
+    '................',
+  ],
+  fighter: [
+    '................',
+    '......oo........',
+    '.....obbo.......',
+    '.....ohbo.......',
+    '.ooo.obbo...oo..',
+    'ohbbobbbbo.obbo.',
+    'obbbbbbhbbbbwro.',
+    'osssbbbbbbbbbbo.',
+    '.oo.osbbbso.oo..',
+    '.....obso.......',
+    '.....osso.......',
+    '......oo........',
+    '................',
+    '................',
+    '................',
+    '................',
+  ],
+  bomber: [
+    '................',
+    '.....ooo........',
+    '....obbbo.......',
+    '....ohbbo...oo..',
+    '.oo.obbbo..obbo.',
+    'ohbbbbhbbbboobo.',
+    'obbbbwrrbbbbbbto',
+    'osbbbbbbbbbbsoo.',
+    '.oo.osbbso..oo..',
+    '....ossso.......',
+    '.....ooto.......',
+    '.....o..o.......',
+    '................',
+    '................',
+    '................',
+    '................',
+  ],
+  supply: [
+    '................',
+    '................',
+    '..oooooooo......',
+    '.ohgggggggooo...',
+    '.ogggggggobhbo..',
+    '.ogggwgggobggbo.',
+    '.ohggggggobbbbo.',
+    '.osssssssosbbso.',
+    '.otttttttttttto.',
+    '..otgto...otgto.',
+    '...ooo.....ooo..',
+    '................',
+    '................',
+    '................',
+    '................',
+    '................',
+  ],
+  naval: [
+    '................',
+    '........oo......',
+    '.......obbo.....',
+    '.....ooobbbooo..',
+    '...oohbbbbbbbo..',
+    '.oobbbbbbbbbbbo.',
+    'ohbbbbbbbbbbbso.',
+    'ossssssssssssso.',
+    '.ooooooooooooo..',
+    '................',
+    '................',
+    '................',
+    '................',
+    '................',
+    '................',
+    '................',
+  ],
+};
+
+const LIGHT_TANK_GRID: string[] = [
+  '................',
+  '................',
+  '................',
+  '................',
+  '......oooo......',
+  '.....ohbboooo...',
+  '.....obwbbtto...',
+  '...ooosbbbsooo..',
+  '..ohbbbbbbbbbo..',
+  '..obbbbbbbbbbo..',
+  '..otttttttttto..',
+  '..otgtgtgtgtgo..',
+  '...oooooooooo...',
+  '................',
+  '................',
+  '................',
+];
+
+const HEAVY_TANK_GRID: string[] = [
+  '................',
+  '................',
+  '................',
+  '.....oooooo.....',
+  '....ohbbbbbooooo',
+  '....obwrrbbtttto',
+  '....obbbbbbooooo',
+  '.ooosbbbbbsssoo.',
+  'ohbbbbbbbbbbbbbo',
+  'obbbbbhhbbbbbbbo',
+  'otttttttttttttto',
+  'otgtgtgtgtgtgtgo',
+  '.oooooooooooooo.',
+  '................',
+  '................',
+  '................',
+];
+
+const PALETTES: Record<Faction, Record<string, string>> = {
+  germany: {
+    o: '#15191c',
+    b: '#606d75',
+    h: '#8b99a3',
+    s: '#3c464d',
+    t: '#262b2f',
+    w: '#eef2f5',
+    r: '#20262b',
+    g: '#a9b388',
+  },
+  allies: {
+    o: '#191d12',
+    b: '#6f7e49',
+    h: '#97a76c',
+    s: '#4a5530',
+    t: '#282c22',
+    w: '#f5f2e6',
+    r: '#d2453b',
+    g: '#c8be93',
+  },
+};
+
+const spriteCache = new Map<string, HTMLCanvasElement>();
+
+function resolveGrid(specId: string, category: UnitCategory): string[] {
+  if (specId === 'ger_pz2' || specId === 'all_r35') return LIGHT_TANK_GRID;
+  if (specId === 'ger_pz4') return HEAVY_TANK_GRID;
+  return SPRITE_GRIDS[category];
+}
+
+export function getUnitSpriteCanvas(
+  specId: string,
+  faction: Faction,
+  scale = 2,
+  facing?: 'right' | 'left'
+): HTMLCanvasElement {
+  const dir = facing ?? (faction === 'germany' ? 'right' : 'left');
+  const key = `${specId}:${faction}:${scale}:${dir}`;
+  const cached = spriteCache.get(key);
+  if (cached) return cached;
+
+  const spec = getUnitSpec(specId);
+  const grid = resolveGrid(specId, spec.category);
+  const palette = PALETTES[faction];
+
+  const rows = grid.length;
+  const cols = grid[0]?.length ?? 16;
+  const canvas = document.createElement('canvas');
+  canvas.width = cols * scale;
+  canvas.height = rows * scale;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.imageSmoothingEnabled = false;
+    for (let y = 0; y < rows; y++) {
+      const line = grid[y] ?? '';
+      for (let x = 0; x < cols; x++) {
+        const ch = line[x];
+        if (!ch || ch === '.') continue;
+        const color = palette[ch];
+        if (!color) continue;
+        ctx.fillStyle = color;
+        const drawX = dir === 'left' ? (cols - 1 - x) * scale : x * scale;
+        ctx.fillRect(drawX, y * scale, scale, scale);
+      }
+    }
+  }
+
+  spriteCache.set(key, canvas);
+  return canvas;
+}
+
+export function getUnitSpriteDataUrl(specId: string, faction: Faction): string {
+  if (typeof document === 'undefined') return '';
+  return getUnitSpriteCanvas(specId, faction, 2).toDataURL();
+}

@@ -1,0 +1,860 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { planNextAiAction } from "@/ai/tacticalAi";
+import { sfx } from "@/audio/sfx";
+import { BattleModal, type AnimSpeed } from "@/components/BattleModal";
+import { ProductionModal } from "@/components/ProductionModal";
+import { ResultModal } from "@/components/ResultModal";
+import { SCENARIO_1 } from "@/data/scenario1";
+import { getTerrainSpec } from "@/data/terrains";
+import { getUnitSpec } from "@/data/units";
+import { forecastCombat, getAttackableTargets, getRankName } from "@/engine/combat";
+import {
+  attackUnit,
+  canCaptureTile,
+  canEvolveUnit,
+  captureTile,
+  createScenarioState,
+  endTurn,
+  evolveUnit,
+  getFactionIncome,
+  getResuppliableNeighbors,
+  moveUnit,
+  produceUnit,
+  resupplyAdjacent,
+  undoLastMove,
+  waitUnit,
+} from "@/engine/gameState";
+import { computeReachableHexes, getTileAt, getUnitAt } from "@/engine/movement";
+import type { CombatResult, GameState, HexCoord, UnitInstance } from "@/engine/types";
+import { isUnitVisibleTo } from "@/engine/visibility";
+import { MapCanvasRenderer } from "@/render/mapCanvas";
+import { getUnitSpriteDataUrl } from "@/render/sprites";
+
+function weatherLabel(w: GameState["weather"]): string {
+  if (w === "clear") return "晴天";
+  if (w === "cloudy") return "曇天";
+  return "雨天";
+}
+
+function animSpeedLabel(speed: AnimSpeed): string {
+  if (speed === "normal") return "通常";
+  if (speed === "fast") return "高速";
+  return "OFF";
+}
+
+function countBases(state: GameState, faction: "germany" | "allies"): number {
+  return state.tiles.filter(
+    (t) =>
+      t.owner === faction &&
+      (t.terrain === "city" || t.terrain === "factory" || t.terrain === "airport" || t.terrain === "hq")
+  ).length;
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+export function BlitzkriegGame() {
+  const [state, setState] = useState<GameState>(() => createScenarioState(SCENARIO_1, false));
+  const [selectedUnitUid, setSelectedUnitUid] = useState<string | null>(null);
+  const [selectedFacility, setSelectedFacility] = useState<HexCoord | null>(null);
+  const [hoveredHex, setHoveredHex] = useState<HexCoord | null>(null);
+  const [produceModalOpen, setProduceModalOpen] = useState(false);
+  const [aiBusy, setAiBusy] = useState(false);
+  const [animSpeed, setAnimSpeed] = useState<AnimSpeed>("normal");
+  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [battleResult, setBattleResult] = useState<CombatResult | null>(null);
+
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const rendererRef = useRef<MapCanvasRenderer | null>(null);
+  const stateRef = useRef(state);
+  const animSpeedRef = useRef(animSpeed);
+  const battleResolveRef = useRef<(() => void) | null>(null);
+  const pointerDownRef = useRef(false);
+  const dragMovedRef = useRef(false);
+  const lastPointerRef = useRef({ x: 0, y: 0 });
+  const hoveredHexRef = useRef<HexCoord | null>(null);
+  const viewStateRef = useRef<{
+    selectedUnitUid: string | null;
+    hoveredHex: HexCoord | null;
+    reachable: ReturnType<typeof computeReachableHexes>;
+    attackableUids: Set<string>;
+    selectedFacility: HexCoord | null;
+  }>({
+    selectedUnitUid: null,
+    hoveredHex: null,
+    reachable: new Map(),
+    attackableUids: new Set(),
+    selectedFacility: null,
+  });
+
+  useEffect(() => {
+    stateRef.current = state;
+  }, [state]);
+
+  useEffect(() => {
+    animSpeedRef.current = animSpeed;
+  }, [animSpeed]);
+
+  const selectedUnit = useMemo(
+    () => (selectedUnitUid ? state.units.find((u) => u.uid === selectedUnitUid) ?? null : null),
+    [selectedUnitUid, state.units]
+  );
+
+  const reachable = useMemo(() => {
+    if (!selectedUnit || selectedUnit.faction !== "germany" || state.activeFaction !== "germany" || aiBusy) {
+      return new Map();
+    }
+    return selectedUnit.hasMoved || selectedUnit.hasActed ? new Map() : computeReachableHexes(state, selectedUnit);
+  }, [aiBusy, selectedUnit, state]);
+
+  const attackableUids = useMemo(() => {
+    if (!selectedUnit || selectedUnit.faction !== "germany" || state.activeFaction !== "germany" || aiBusy) {
+      return new Set<string>();
+    }
+    const targets = getAttackableTargets(state, selectedUnit, selectedUnit.hasMoved);
+    return new Set(targets.map((t) => t.uid));
+  }, [aiBusy, selectedUnit, state]);
+
+  const hoveredUnit: UnitInstance | null = useMemo(() => {
+    if (!hoveredHex) return null;
+    const u = getUnitAt(state, hoveredHex.col, hoveredHex.row);
+    if (!u) return null;
+    if (!isUnitVisibleTo(state, u.faction, u.col, u.row, "germany")) return null;
+    return u;
+  }, [hoveredHex, state]);
+
+  const forecast = useMemo(() => {
+    if (!selectedUnit || !hoveredUnit || !attackableUids.has(hoveredUnit.uid)) return null;
+    return forecastCombat(state, selectedUnit, hoveredUnit);
+  }, [attackableUids, hoveredUnit, selectedUnit, state]);
+
+  useEffect(() => {
+    viewStateRef.current = {
+      selectedUnitUid,
+      hoveredHex,
+      reachable,
+      attackableUids,
+      selectedFacility,
+    };
+  }, [attackableUids, hoveredHex, reachable, selectedFacility, selectedUnitUid]);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const renderer = new MapCanvasRenderer(canvas);
+    rendererRef.current = renderer;
+    renderer.resize(stateRef.current);
+    renderer.fitToState(stateRef.current);
+
+    let rafId = 0;
+    const loop = (now: number) => {
+      renderer.render(stateRef.current, {
+        ...viewStateRef.current,
+        pulseTime: now,
+      });
+      rafId = requestAnimationFrame(loop);
+    };
+    rafId = requestAnimationFrame(loop);
+
+    const onResize = () => {
+      renderer.resize(stateRef.current);
+    };
+    window.addEventListener("resize", onResize);
+
+    return () => {
+      cancelAnimationFrame(rafId);
+      window.removeEventListener("resize", onResize);
+      rendererRef.current = null;
+    };
+  }, []);
+
+  const playCutscene = useCallback((result: CombatResult): Promise<void> => {
+    if (animSpeedRef.current === "off") {
+      if (result.attackerWeaponIndex === 0 && getUnitSpec(result.attackerSpecId).category === "bomber") {
+        sfx.diveBomb();
+      } else {
+        sfx.cannon();
+      }
+      return Promise.resolve();
+    }
+    return new Promise((resolve) => {
+      battleResolveRef.current = resolve;
+      setBattleResult(result);
+    });
+  }, []);
+
+  const handleBattleDone = useCallback(() => {
+    setBattleResult(null);
+    const fn = battleResolveRef.current;
+    battleResolveRef.current = null;
+    if (fn) fn();
+  }, []);
+
+  const runAiTurn = useCallback(async (initialState: GameState) => {
+    let cur = initialState;
+    setAiBusy(true);
+    setSelectedUnitUid(null);
+    setSelectedFacility(null);
+    setProduceModalOpen(false);
+
+    let safety = 0;
+    while (cur.activeFaction === "allies" && cur.result === "ongoing" && safety < 80) {
+      safety += 1;
+      const action = planNextAiAction(cur);
+
+      if (action.type === "end_turn") {
+        cur = endTurn(cur);
+        stateRef.current = cur;
+        setState(cur);
+        sfx.turnStart();
+        break;
+      }
+
+      if (action.type === "produce") {
+        cur = produceUnit(cur, action.specId, action.col, action.row);
+        stateRef.current = cur;
+        setState(cur);
+        await sleep(220);
+        continue;
+      }
+
+      if (action.type === "evolve") {
+        cur = evolveUnit(cur, action.uid);
+        stateRef.current = cur;
+        setState(cur);
+        await sleep(220);
+        continue;
+      }
+
+      if (action.type === "move_and_wait") {
+        cur = moveUnit(cur, action.uid, action.moveTo.col, action.moveTo.row);
+        cur = waitUnit(cur, action.uid);
+        stateRef.current = cur;
+        setState(cur);
+        sfx.move();
+        await sleep(200);
+        continue;
+      }
+
+      if (action.type === "move_and_capture") {
+        if (action.moveTo) {
+          cur = moveUnit(cur, action.uid, action.moveTo.col, action.moveTo.row);
+          stateRef.current = cur;
+          setState(cur);
+          sfx.move();
+          await sleep(180);
+        }
+        cur = captureTile(cur, action.uid);
+        stateRef.current = cur;
+        setState(cur);
+        sfx.capture();
+        await sleep(220);
+        continue;
+      }
+
+      if (action.type === "move_and_attack") {
+        if (action.moveTo) {
+          cur = moveUnit(cur, action.uid, action.moveTo.col, action.moveTo.row);
+          stateRef.current = cur;
+          setState(cur);
+          sfx.move();
+          await sleep(180);
+        }
+        const res = attackUnit(cur, action.uid, action.targetUid);
+        if (res) {
+          cur = res.nextState;
+          stateRef.current = cur;
+          setState(cur);
+          const attackerPos = cur.units.find((u) => u.uid === action.uid);
+          const involvesVisible =
+            isUnitVisibleTo(
+              cur,
+              res.result.attackerFaction,
+              attackerPos?.col ?? 0,
+              attackerPos?.row ?? 0,
+              "germany"
+            ) || res.result.defenderFaction === "germany";
+          if (involvesVisible) {
+            await playCutscene(res.result);
+          } else {
+            await sleep(180);
+          }
+        } else {
+          cur = waitUnit(cur, action.uid);
+          stateRef.current = cur;
+          setState(cur);
+        }
+        continue;
+      }
+
+      if (action.type === "wait") {
+        cur = waitUnit(cur, action.uid);
+        stateRef.current = cur;
+        setState(cur);
+        await sleep(80);
+      }
+    }
+
+    setAiBusy(false);
+    if (cur.result !== "ongoing") {
+      sfx.victory();
+    }
+  }, [playCutscene]);
+
+  const handleHexClick = useCallback(
+    async (coord: HexCoord) => {
+      const cur = stateRef.current;
+      if (aiBusy || cur.activeFaction !== "germany" || cur.result !== "ongoing") return;
+
+      const clickedUnit = getUnitAt(cur, coord.col, coord.row);
+      const clickedTile = getTileAt(cur, coord.col, coord.row);
+      const sel = viewStateRef.current.selectedUnitUid
+        ? cur.units.find((u) => u.uid === viewStateRef.current.selectedUnitUid) ?? null
+        : null;
+
+      if (sel && clickedUnit && viewStateRef.current.attackableUids.has(clickedUnit.uid)) {
+        const res = attackUnit(cur, sel.uid, clickedUnit.uid);
+        if (res) {
+          stateRef.current = res.nextState;
+          setState(res.nextState);
+          setSelectedUnitUid(res.nextState.units.some((u) => u.uid === sel.uid) ? sel.uid : null);
+          setSelectedFacility(null);
+          await playCutscene(res.result);
+          if (res.nextState.result !== "ongoing") sfx.victory();
+        }
+        return;
+      }
+
+      if (sel && !clickedUnit && viewStateRef.current.reachable.has(`${coord.col},${coord.row}`)) {
+        const next = moveUnit(cur, sel.uid, coord.col, coord.row);
+        stateRef.current = next;
+        setState(next);
+        sfx.move();
+        setSelectedFacility(null);
+        return;
+      }
+
+      if (clickedUnit && clickedUnit.faction === "germany") {
+        setSelectedUnitUid(clickedUnit.uid);
+        setSelectedFacility(null);
+        sfx.select();
+        return;
+      }
+
+      if (
+        !clickedUnit &&
+        clickedTile &&
+        clickedTile.owner === "germany" &&
+        (clickedTile.terrain === "factory" || clickedTile.terrain === "airport")
+      ) {
+        setSelectedUnitUid(null);
+        setSelectedFacility({ col: clickedTile.col, row: clickedTile.row });
+        setProduceModalOpen(true);
+        sfx.select();
+        return;
+      }
+
+      setSelectedUnitUid(null);
+      setSelectedFacility(null);
+    },
+    [aiBusy, playCutscene]
+  );
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    pointerDownRef.current = true;
+    dragMovedRef.current = false;
+    lastPointerRef.current = { x: e.clientX, y: e.clientY };
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const renderer = rendererRef.current;
+    if (!renderer) return;
+    if (pointerDownRef.current) {
+      const dx = e.clientX - lastPointerRef.current.x;
+      const dy = e.clientY - lastPointerRef.current.y;
+      if (Math.abs(dx) > 4 || Math.abs(dy) > 4) {
+        dragMovedRef.current = true;
+        renderer.panBy(dx, dy);
+        lastPointerRef.current = { x: e.clientX, y: e.clientY };
+        return;
+      }
+    }
+    const nextHex = renderer.screenToHex(e.clientX, e.clientY, stateRef.current);
+    const prevHex = hoveredHexRef.current;
+    if (nextHex?.col !== prevHex?.col || nextHex?.row !== prevHex?.row) {
+      hoveredHexRef.current = nextHex;
+      setHoveredHex(nextHex);
+    }
+  };
+
+  const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!pointerDownRef.current) return;
+    pointerDownRef.current = false;
+    const renderer = rendererRef.current;
+    if (!dragMovedRef.current && renderer) {
+      const coord = renderer.screenToHex(e.clientX, e.clientY, stateRef.current);
+      if (coord) {
+        void handleHexClick(coord);
+      }
+    }
+  };
+
+  const gerBases = countBases(state, "germany");
+  const allBases = countBases(state, "allies");
+  const gerIncome = getFactionIncome(state, "germany");
+  const canUndo = Boolean(state.undoMove) && !aiBusy && state.activeFaction === "germany";
+
+  const inspectCoord = hoveredHex ?? selectedFacility ?? (selectedUnit ? { col: selectedUnit.col, row: selectedUnit.row } : null);
+  const inspectTile = inspectCoord ? getTileAt(state, inspectCoord.col, inspectCoord.row) : undefined;
+  const displayUnit = forecast && hoveredUnit ? hoveredUnit : selectedUnit ?? hoveredUnit;
+  const displayTitle = forecast ? "攻撃対象" : selectedUnit ? "選択部隊" : "部隊情報";
+
+  const facilityTile = selectedFacility ? getTileAt(state, selectedFacility.col, selectedFacility.row) : undefined;
+  const canProduceHere =
+    !selectedUnit &&
+    !aiBusy &&
+    facilityTile !== undefined &&
+    facilityTile.owner === "germany" &&
+    (facilityTile.terrain === "factory" || facilityTile.terrain === "airport") &&
+    !getUnitAt(state, facilityTile.col, facilityTile.row);
+
+  let hintText = "味方ユニットで移動・攻撃 / 自軍の工場・空港で生産";
+  if (selectedUnit && selectedUnit.faction === "germany" && !selectedUnit.hasActed && !aiBusy) {
+    hintText = "青マス:移動先 / 赤枠:攻撃対象 / 行動後は「待機」";
+  } else if (canProduceHere && facilityTile) {
+    hintText = `${getTerrainSpec(facilityTile.terrain).name}(${facilityTile.col},${facilityTile.row}) 選択中`;
+  }
+
+  return (
+    <div id="app">
+      <header className="topbar">
+        <div className="topbar-left">
+          <h1 className="game-title">電撃戦線 1939</h1>
+          <span className={`faction-pill ${state.activeFaction}`}>
+            {state.activeFaction === "germany" ? "ドイツ軍" : "連合軍"}手番
+          </span>
+          <span className="stat-chip">
+            <span className="lbl">T</span>
+            <strong>
+              {state.turn}/{state.maxTurns}
+            </strong>
+          </span>
+          <span className="stat-chip">{weatherLabel(state.weather)}</span>
+          <span className="stat-chip">
+            <span className="lbl">資金</span>
+            <strong>{state.funds.germany}</strong>
+            <span className="lbl">(+{gerIncome})</span>
+          </span>
+          <span className="stat-chip">
+            <span className="lbl">拠点</span>
+            <strong>{gerBases}</strong>:{allBases}
+          </span>
+        </div>
+        <div className="topbar-right">
+          <button
+            type="button"
+            className={`cmd-btn ${state.fogOfWar ? "active" : ""}`}
+            onClick={() => {
+              setState((prev) => ({ ...prev, fogOfWar: !prev.fogOfWar }));
+              sfx.cursor();
+            }}
+          >
+            索敵:{state.fogOfWar ? "ON" : "OFF"}
+          </button>
+          <button
+            type="button"
+            className="cmd-btn"
+            onClick={() => {
+              setAnimSpeed((prev) => (prev === "normal" ? "fast" : prev === "fast" ? "off" : "normal"));
+              sfx.cursor();
+            }}
+          >
+            戦闘アニメ:{animSpeedLabel(animSpeed)}
+          </button>
+          <button
+            type="button"
+            className="cmd-btn"
+            onClick={() => {
+              const next = !soundEnabled;
+              sfx.enabled = next;
+              setSoundEnabled(next);
+            }}
+          >
+            音:{soundEnabled ? "ON" : "OFF"}
+          </button>
+          <button
+            type="button"
+            className="cmd-btn"
+            disabled={!canUndo}
+            onClick={() => {
+              if (aiBusy || !state.undoMove) return;
+              const uid = state.undoMove.uid;
+              setState((prev) => undoLastMove(prev));
+              setSelectedUnitUid(uid);
+              sfx.cursor();
+            }}
+          >
+            移動取消
+          </button>
+          <button
+            type="button"
+            className="cmd-btn primary"
+            disabled={aiBusy || state.result !== "ongoing"}
+            onClick={() => {
+              if (aiBusy || state.result !== "ongoing") return;
+              setSelectedUnitUid(null);
+              setSelectedFacility(null);
+              setProduceModalOpen(false);
+              const next = endTurn(stateRef.current);
+              stateRef.current = next;
+              setState(next);
+              sfx.turnStart();
+              if (next.activeFaction === "allies") {
+                void runAiTurn(next);
+              }
+            }}
+          >
+            ターン終了
+          </button>
+        </div>
+      </header>
+
+      <main className="workspace">
+        <section className="map-column">
+          <div className="canvas-wrap">
+            <canvas
+              ref={canvasRef}
+              id="map-canvas"
+              onPointerDown={handlePointerDown}
+              onPointerMove={handlePointerMove}
+              onPointerUp={handlePointerUp}
+              onPointerLeave={() => {
+                pointerDownRef.current = false;
+              }}
+            />
+            <div className="map-overlay-tools">
+              <button
+                type="button"
+                className="cmd-btn"
+                title="拡大"
+                onClick={() => {
+                  const r = rendererRef.current;
+                  if (r) r.setZoom(r.getRadius() + 5);
+                }}
+              >
+                +
+              </button>
+              <button
+                type="button"
+                className="cmd-btn"
+                title="縮小"
+                onClick={() => {
+                  const r = rendererRef.current;
+                  if (r) r.setZoom(r.getRadius() - 5);
+                }}
+              >
+                -
+              </button>
+              <button
+                type="button"
+                className="cmd-btn"
+                title="全体表示"
+                onClick={() => rendererRef.current?.fitToState(stateRef.current)}
+              >
+                全体
+              </button>
+            </div>
+            {aiBusy ? <div className="ai-banner">敵軍思考中…</div> : null}
+          </div>
+
+          <div className="action-bar">
+            <div className="action-buttons">
+              {selectedUnit && selectedUnit.faction === "germany" && !selectedUnit.hasActed && !aiBusy ? (
+                <>
+                  {canCaptureTile(state, selectedUnit) ? (
+                    <button
+                      type="button"
+                      className="cmd-btn primary"
+                      onClick={() => {
+                        const next = captureTile(stateRef.current, selectedUnit.uid);
+                        stateRef.current = next;
+                        setState(next);
+                        sfx.capture();
+                        setSelectedUnitUid(null);
+                        if (next.result !== "ongoing") sfx.victory();
+                      }}
+                    >
+                      占領
+                    </button>
+                  ) : null}
+                  {getResuppliableNeighbors(state, selectedUnit).length > 0 ? (
+                    <button
+                      type="button"
+                      className="cmd-btn active"
+                      onClick={() => {
+                        const next = resupplyAdjacent(stateRef.current, selectedUnit.uid);
+                        stateRef.current = next;
+                        setState(next);
+                        sfx.capture();
+                        setSelectedUnitUid(null);
+                      }}
+                    >
+                      補給
+                    </button>
+                  ) : null}
+                  {canEvolveUnit(state, selectedUnit) ? (
+                    <button
+                      type="button"
+                      className="cmd-btn primary"
+                      onClick={() => {
+                        const next = evolveUnit(stateRef.current, selectedUnit.uid);
+                        stateRef.current = next;
+                        setState(next);
+                        sfx.victory();
+                      }}
+                    >
+                      機種転換(進化)
+                    </button>
+                  ) : null}
+                  <button
+                    type="button"
+                    className="cmd-btn"
+                    onClick={() => {
+                      const next = waitUnit(stateRef.current, selectedUnit.uid);
+                      stateRef.current = next;
+                      setState(next);
+                      setSelectedUnitUid(null);
+                      sfx.cursor();
+                    }}
+                  >
+                    待機
+                  </button>
+                </>
+              ) : canProduceHere && facilityTile ? (
+                <button
+                  type="button"
+                  className="cmd-btn primary"
+                  onClick={() => setProduceModalOpen(true)}
+                >
+                  {facilityTile.terrain === "airport" ? "航空機を生産" : "陸軍を生産"}
+                </button>
+              ) : null}
+            </div>
+            <div className="hint-text">{hintText}</div>
+          </div>
+        </section>
+
+        <aside className="sidebar">
+          <div className="card panel-box">
+            <div className="card-title">
+              <span>{inspectTile ? `地形情報 (${inspectTile.col},${inspectTile.row})` : "地形情報"}</span>
+              {inspectTile ? (
+                <span>
+                  {inspectTile.owner === "germany"
+                    ? "ドイツ軍"
+                    : inspectTile.owner === "allies"
+                    ? "連合軍"
+                    : getTerrainSpec(inspectTile.terrain).capturable
+                    ? "中立"
+                    : "—"}
+                </span>
+              ) : null}
+            </div>
+            {inspectTile ? (
+              <>
+                <div className="terrain-row">
+                  <span className="terrain-name">{getTerrainSpec(inspectTile.terrain).name}</span>
+                  <span className="stat-chip">
+                    <span className="lbl">防御</span>
+                    <strong>{Math.round(getTerrainSpec(inspectTile.terrain).defense * 100)}%</strong>
+                  </span>
+                </div>
+                {getTerrainSpec(inspectTile.terrain).capturable ? (
+                  <div className="unit-sub">
+                    収入 +{getTerrainSpec(inspectTile.terrain).income}/T　占領度{" "}
+                    {inspectTile.captureProgress}/{inspectTile.maxCapture}
+                  </div>
+                ) : null}
+              </>
+            ) : (
+              <div className="unit-sub">マップ上のヘックスにカーソルを合わせてください。</div>
+            )}
+          </div>
+
+          {forecast ? (() => {
+            const atk = state.units.find((u) => u.uid === forecast.attackerUid);
+            const def = state.units.find((u) => u.uid === forecast.defenderUid);
+            if (!atk || !def) return null;
+            return (
+              <div className="card panel-box forecast-card">
+                <div className="card-title">
+                  <span>戦闘予測（距離 {forecast.distance}）</span>
+                  <span>{forecast.canCounter ? "反撃あり" : "反撃なし"}</span>
+                </div>
+                <div className="forecast-grid">
+                  <div>
+                    <div className="fc-sub">{getUnitSpec(atk.specId).shortName}</div>
+                    <div className="fc-num dmg">-{forecast.expectedDefenderDmg}</div>
+                    <div className="fc-sub">残 {forecast.attackerSurvivesHp}</div>
+                  </div>
+                  <div className="fc-vs">VS</div>
+                  <div>
+                    <div className="fc-sub">{getUnitSpec(def.specId).shortName}</div>
+                    <div className="fc-num dmg">-{forecast.expectedAttackerDmg}</div>
+                    <div className="fc-sub">残 {forecast.defenderSurvivesHp}</div>
+                  </div>
+                </div>
+                <div className="fc-sub fc-meta">
+                  {forecast.attackerWeaponName} / 敵地形防御 {Math.round(forecast.defenderTerrainDef * 100)}%
+                </div>
+              </div>
+            );
+          })() : null}
+
+          <div className="card panel-box">
+            <div className="card-title">
+              <span>{displayTitle}</span>
+              {displayUnit ? (
+                <span>{displayUnit.faction === "germany" ? "ドイツ軍" : "連合軍"}</span>
+              ) : null}
+            </div>
+            {displayUnit ? (() => {
+              const spec = getUnitSpec(displayUnit.specId);
+              const spriteUrl = getUnitSpriteDataUrl(spec.id, displayUnit.faction);
+              const hpPct = Math.round((displayUnit.hp / 10) * 100);
+              const fuelPct = Math.round((displayUnit.fuel / spec.maxFuel) * 100);
+              const xpPct = Math.min(100, Math.round(((displayUnit.xp % 100) / 100) * 100));
+              const evolveTarget = spec.evolveTo ? getUnitSpec(spec.evolveTo) : null;
+              return (
+                <>
+                  <div className="unit-header">
+                    <div className="unit-thumb">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      {spriteUrl ? <img src={spriteUrl} alt={spec.shortName} /> : null}
+                    </div>
+                    <div className="unit-meta">
+                      <div className="unit-name">{spec.name}</div>
+                      <div className="unit-sub">
+                        移動 {spec.movePoints} / 索敵 {spec.vision} / {getRankName(displayUnit.xp)} (XP:{displayUnit.xp})
+                      </div>
+                    </div>
+                  </div>
+                  <div className="bar-row">
+                    <span className="bar-lbl">戦力</span>
+                    <div className="bar-track">
+                      <div
+                        className={`bar-fill hp ${displayUnit.hp <= 3 ? "low" : ""}`}
+                        style={{ width: `${hpPct}%` }}
+                      />
+                    </div>
+                    <span>{displayUnit.hp}/10</span>
+                  </div>
+                  <div className="bar-row">
+                    <span className="bar-lbl">燃料</span>
+                    <div className="bar-track">
+                      <div className="bar-fill fuel" style={{ width: `${fuelPct}%` }} />
+                    </div>
+                    <span>
+                      {displayUnit.fuel}/{spec.maxFuel}
+                    </span>
+                  </div>
+                  <div className="bar-row">
+                    <span className="bar-lbl">経験</span>
+                    <div className="bar-track">
+                      <div className="bar-fill xp" style={{ width: `${xpPct}%` }} />
+                    </div>
+                    <span>{displayUnit.xp}</span>
+                  </div>
+                  <div className="weapon-table">
+                    {spec.weapons.length > 0 ? (
+                      spec.weapons.map((w, idx) => (
+                        <div key={w.id}>
+                          <div className="weapon-item">
+                            <strong>{w.name}</strong>
+                            <span>
+                              射程{w.minRange}-{w.maxRange} / 弾{displayUnit.ammo[idx] ?? 0}/{w.maxAmmo}
+                            </span>
+                          </div>
+                          <div className="weapon-powers">
+                            歩:{w.power.soft} 戦:{w.power.armor} 空:{w.power.air}
+                          </div>
+                        </div>
+                      ))
+                    ) : (
+                      <div className="unit-sub">非武装（隣接陸軍に補給可能）</div>
+                    )}
+                  </div>
+                  {evolveTarget && spec.evolveXp !== undefined && spec.evolveCost !== undefined ? (
+                    <div className="evolve-note">
+                      進化先: <strong>{evolveTarget.shortName}</strong>（XP {spec.evolveXp} / 資金 {spec.evolveCost} / 工場）
+                      {canEvolveUnit(state, displayUnit) ? <b> → 進化可能！</b> : null}
+                    </div>
+                  ) : null}
+                </>
+              );
+            })() : (
+              <div className="unit-sub">ユニットを選択するか、敵にカーソルを合わせてください。</div>
+            )}
+          </div>
+
+          <div className="card panel-box">
+            <div className="card-title">
+              <span>作戦ログ</span>
+            </div>
+            <div className="log-list">
+              {state.log.slice(0, 7).map((entry, idx) => (
+                <div key={`${entry.turn}-${entry.kind}-${idx}`} className={`log-entry ${entry.kind}`}>
+                  [T{entry.turn}] {entry.text}
+                </div>
+              ))}
+            </div>
+          </div>
+        </aside>
+      </main>
+
+      {battleResult ? (
+        <BattleModal result={battleResult} speed={animSpeed} onDone={handleBattleDone} />
+      ) : null}
+
+      {produceModalOpen &&
+      selectedFacility &&
+      facilityTile &&
+      (facilityTile.terrain === "factory" || facilityTile.terrain === "airport") ? (
+        <ProductionModal
+          facilityType={facilityTile.terrain}
+          funds={state.funds.germany}
+          onProduce={(specId) => {
+            if (!selectedFacility || aiBusy) return;
+            const next = produceUnit(stateRef.current, specId, selectedFacility.col, selectedFacility.row);
+            stateRef.current = next;
+            setState(next);
+            setProduceModalOpen(false);
+            setSelectedFacility(null);
+            sfx.select();
+          }}
+          onClose={() => setProduceModalOpen(false)}
+        />
+      ) : null}
+
+      {state.result !== "ongoing" ? (
+        <ResultModal
+          state={state}
+          onRestart={() => {
+            const next = createScenarioState(SCENARIO_1, stateRef.current.fogOfWar);
+            stateRef.current = next;
+            setState(next);
+            setSelectedUnitUid(null);
+            setSelectedFacility(null);
+            setProduceModalOpen(false);
+            setAiBusy(false);
+            rendererRef.current?.fitToState(next);
+            sfx.turnStart();
+          }}
+        />
+      ) : null}
+    </div>
+  );
+}

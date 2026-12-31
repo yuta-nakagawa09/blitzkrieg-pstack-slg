@@ -1,0 +1,46 @@
+import { describe, expect, it } from 'vitest';
+import { SCENARIO_1 } from '@/data/scenario1';
+import { TERRAINS } from '@/data/terrains';
+import { UNITS } from '@/data/units';
+import { validateGameData } from '@/lib/game-schema';
+
+describe('validateGameData structural invariants', () => {
+  it('passes for real terrains, units, and Scenario 1', () => {
+    const summary = validateGameData();
+    expect(summary.status).toBe('ok');
+    expect(summary.terrainsCount).toBe(10);
+    expect(summary.unitSpecsCount).toBe(16);
+    expect(summary.scenariosCount).toBe(1);
+    expect(summary.totalUnitsPlaced).toBe(17);
+  });
+
+  it('rejects overlapping unit placements', () => {
+    const bad = {
+      ...SCENARIO_1,
+      units: [
+        { specId: 'ger_inf', col: 5, row: 5 },
+        { specId: 'ger_pz2', col: 5, row: 5 },
+      ],
+    };
+    expect(() => validateGameData(TERRAINS, UNITS, [bad])).toThrow(/overlapping units/);
+  });
+
+  it('rejects invalid evolveTo references', () => {
+    const badUnits = {
+      ...UNITS,
+      ger_pz2: {
+        ...UNITS['ger_pz2']!,
+        evolveTo: 'does_not_exist',
+      },
+    };
+    expect(() => validateGameData(TERRAINS, badUnits, [SCENARIO_1])).toThrow(/evolveTo/);
+  });
+
+  it('rejects land units placed on impassable river terrain', () => {
+    const bad = {
+      ...SCENARIO_1,
+      units: [{ specId: 'ger_pz2', col: 7, row: 0 }],
+    };
+    expect(() => validateGameData(TERRAINS, UNITS, [bad])).toThrow(/impassable terrain/);
+  });
+});

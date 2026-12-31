@@ -1,0 +1,662 @@
+import { getTerrainSpec } from '@/data/terrains';
+import { getUnitSpec } from '@/data/units';
+import { resolveCombat } from '@/engine/combat';
+import { getNeighbors, hexKey } from '@/engine/hex';
+import { computeReachableHexes, getTileAt, getUnitAt } from '@/engine/movement';
+import type {
+  CombatResult,
+  Faction,
+  GameResult,
+  GameState,
+  HexTile,
+  LogEntry,
+  ScenarioDef,
+  TerrainType,
+  UnitInstance,
+  WeatherType,
+} from '@/engine/types';
+
+export const TILE_CHAR_MAP: Readonly<Record<string, TerrainType>> = {
+  '.': 'plain',
+  f: 'forest',
+  r: 'road',
+  w: 'river',
+  b: 'bridge',
+  m: 'mountain',
+  c: 'city',
+  F: 'factory',
+  A: 'airport',
+  H: 'hq',
+};
+
+function appendLog(
+  log: LogEntry[],
+  turn: number,
+  faction: Faction,
+  text: string,
+  kind: LogEntry['kind']
+): LogEntry[] {
+  const next = [{ turn, faction, text, kind }, ...log];
+  return next.slice(0, 40);
+}
+
+export function createScenarioState(scenario: ScenarioDef, fogOfWar = false): GameState {
+  const ownerLookup = new Map<string, Faction>();
+  for (const o of scenario.owners) {
+    ownerLookup.set(hexKey(o.col, o.row), o.owner);
+  }
+
+  const tiles: HexTile[] = [];
+  for (let row = 0; row < scenario.height; row++) {
+    const line = scenario.tileRows[row] ?? '';
+    for (let col = 0; col < scenario.width; col++) {
+      const ch = line[col] ?? '.';
+      const terrain = TILE_CHAR_MAP[ch] ?? scenario.defaultTerrain;
+      const spec = getTerrainSpec(terrain);
+      const owner = spec.capturable ? (ownerLookup.get(hexKey(col, row)) ?? null) : null;
+      tiles.push({
+        col,
+        row,
+        terrain,
+        owner,
+        captureProgress: spec.capturable ? 20 : 0,
+        maxCapture: spec.capturable ? 20 : 0,
+      });
+    }
+  }
+
+  let nextUid = 1;
+  const units: UnitInstance[] = scenario.units.map((p) => {
+    const spec = getUnitSpec(p.specId);
+    const uid = `u${nextUid++}`;
+    return {
+      uid,
+      specId: spec.id,
+      faction: spec.faction,
+      col: p.col,
+      row: p.row,
+      hp: p.hp ?? 10,
+      fuel: spec.maxFuel,
+      ammo: spec.weapons.map((w) => w.maxAmmo),
+      xp: p.xp ?? 0,
+      hasMoved: false,
+      hasActed: false,
+    };
+  });
+
+  return {
+    scenarioId: scenario.id,
+    scenarioName: scenario.name,
+    scenarioSubtitle: scenario.subtitle,
+    turn: 1,
+    maxTurns: scenario.maxTurns,
+    majorVictoryTurn: scenario.majorVictoryTurn,
+    activeFaction: 'germany',
+    weather: scenario.initialWeather,
+    fogOfWar,
+    width: scenario.width,
+    height: scenario.height,
+    tiles,
+    units,
+    funds: { ...scenario.initialFunds },
+    nextUid,
+    result: 'ongoing',
+    log: [
+      {
+        turn: 1,
+        faction: 'germany',
+        text: `${scenario.name} 開戦！敵司令部の占領または全滅を目指せ。`,
+        kind: 'info',
+      },
+    ],
+    undoMove: null,
+    stats: {
+      unitsDestroyed: { germany: 0, allies: 0 },
+      unitsLost: { germany: 0, allies: 0 },
+      unitsProduced: { germany: 0, allies: 0 },
+    },
+  };
+}
+
+export function evaluateGameResult(state: GameState): GameResult {
+  const gerHqOwned = state.tiles.some((t) => t.terrain === 'hq' && t.owner === 'germany');
+  const allHqOwned = state.tiles.some((t) => t.terrain === 'hq' && t.owner === 'allies');
+  const gerUnits = state.units.some((u) => u.faction === 'germany');
+  const allUnits = state.units.some((u) => u.faction === 'allies');
+
+  if (!allHqOwned || !allUnits) {
+    return state.turn <= state.majorVictoryTurn ? 'major_victory' : 'victory';
+  }
+  if (!gerHqOwned || !gerUnits) {
+    return 'defeat';
+  }
+  if (state.turn > state.maxTurns) {
+    return 'draw';
+  }
+  return 'ongoing';
+}
+
+export function moveUnit(
+  state: GameState,
+  uid: string,
+  toCol: number,
+  toRow: number
+): GameState {
+  if (state.result !== 'ongoing') return state;
+  const unit = state.units.find((u) => u.uid === uid);
+  if (!unit || unit.faction !== state.activeFaction || unit.hasMoved || unit.hasActed) {
+    return state;
+  }
+
+  const reachable = computeReachableHexes(state, unit);
+  const node = reachable.get(hexKey(toCol, toRow));
+  if (!node) return state;
+
+  const fuelSpent = Math.ceil(node.cost);
+  const nextUnits = state.units.map((u) =>
+    u.uid === uid
+      ? {
+          ...u,
+          col: toCol,
+          row: toRow,
+          fuel: Math.max(0, u.fuel - fuelSpent),
+          hasMoved: true,
+        }
+      : u
+  );
+
+  const nextTiles = state.tiles.map((t) => {
+    if (t.col === unit.col && t.row === unit.row && t.maxCapture > 0 && t.captureProgress < t.maxCapture) {
+      return { ...t, captureProgress: t.maxCapture };
+    }
+    return t;
+  });
+
+  return {
+    ...state,
+    tiles: nextTiles,
+    units: nextUnits,
+    undoMove: {
+      uid,
+      fromCol: unit.col,
+      fromRow: unit.row,
+      prevFuel: unit.fuel,
+      prevHasMoved: unit.hasMoved,
+    },
+  };
+}
+
+export function undoLastMove(state: GameState): GameState {
+  const snap = state.undoMove;
+  if (!snap || state.result !== 'ongoing') return state;
+
+  const unit = state.units.find((u) => u.uid === snap.uid);
+  if (!unit || unit.hasActed || unit.faction !== state.activeFaction) {
+    return { ...state, undoMove: null };
+  }
+
+  const nextUnits = state.units.map((u) =>
+    u.uid === snap.uid
+      ? {
+          ...u,
+          col: snap.fromCol,
+          row: snap.fromRow,
+          fuel: snap.prevFuel,
+          hasMoved: snap.prevHasMoved,
+        }
+      : u
+  );
+
+  return {
+    ...state,
+    units: nextUnits,
+    undoMove: null,
+  };
+}
+
+export function attackUnit(
+  state: GameState,
+  attackerUid: string,
+  defenderUid: string,
+  rngFn: () => number = Math.random
+): { nextState: GameState; result: CombatResult } | null {
+  if (state.result !== 'ongoing') return null;
+  const attacker = state.units.find((u) => u.uid === attackerUid);
+  const defender = state.units.find((u) => u.uid === defenderUid);
+  if (!attacker || !defender) return null;
+  if (attacker.faction !== state.activeFaction || attacker.hasActed) return null;
+
+  const atkSpec = getUnitSpec(attacker.specId);
+  if (attacker.hasMoved && !atkSpec.canMoveAndFire) return null;
+
+  const resolved = resolveCombat(state, attacker, defender, rngFn);
+  if (!resolved) return null;
+
+  const defSpec = getUnitSpec(defender.specId);
+  const r = resolved.result;
+  let logText = `${atkSpec.shortName}→${defSpec.shortName}: ${r.attackerDamageDealt}損害`;
+  if (r.defenderDestroyed) logText += '（撃破！）';
+  else if (r.countered) logText += ` / 反撃${r.defenderDamageDealt}`;
+  if (r.attackerDestroyed) logText += '（自部隊喪失）';
+  if (r.attackerRankedUp) logText += ' ★ランク上昇！';
+
+  const result = evaluateGameResult(resolved.nextState);
+  let nextLog = appendLog(state.log, state.turn, attacker.faction, logText, 'combat');
+  if (result === 'major_victory') {
+    nextLog = appendLog(nextLog, state.turn, 'germany', '電撃大勝利！予定ターン内で作戦完了！', 'alert');
+  } else if (result === 'victory') {
+    nextLog = appendLog(nextLog, state.turn, 'germany', '作戦勝利！敵軍の抵抗を突破した。', 'alert');
+  } else if (result === 'defeat') {
+    nextLog = appendLog(nextLog, state.turn, 'allies', '作戦失敗…司令部陥落または部隊全滅。', 'alert');
+  }
+
+  return {
+    nextState: {
+      ...resolved.nextState,
+      result,
+      log: nextLog,
+    },
+    result: r,
+  };
+}
+
+export function canCaptureTile(state: GameState, unit: UnitInstance): boolean {
+  if (unit.hasActed || unit.faction !== state.activeFaction) return false;
+  const spec = getUnitSpec(unit.specId);
+  if (!spec.canCapture) return false;
+  const tile = getTileAt(state, unit.col, unit.row);
+  if (!tile) return false;
+  const tSpec = getTerrainSpec(tile.terrain);
+  return tSpec.capturable && tile.owner !== unit.faction;
+}
+
+export function captureTile(state: GameState, uid: string): GameState {
+  if (state.result !== 'ongoing') return state;
+  const unit = state.units.find((u) => u.uid === uid);
+  if (!unit || !canCaptureTile(state, unit)) return state;
+
+  const tileIdx = unit.row * state.width + unit.col;
+  const tile = state.tiles[tileIdx];
+  if (!tile) return state;
+  const tSpec = getTerrainSpec(tile.terrain);
+  const spec = getUnitSpec(unit.specId);
+
+  const remaining = tile.captureProgress - unit.hp;
+  const nextTiles = [...state.tiles];
+  let logText: string;
+
+  if (remaining <= 0) {
+    nextTiles[tileIdx] = {
+      ...tile,
+      owner: unit.faction,
+      captureProgress: tile.maxCapture,
+    };
+    logText = `${spec.shortName}が${tSpec.name}(${tile.col},${tile.row})を占領！`;
+  } else {
+    nextTiles[tileIdx] = {
+      ...tile,
+      captureProgress: remaining,
+    };
+    logText = `${spec.shortName}が${tSpec.name}を占領中（残${remaining}）`;
+  }
+
+  const nextUnits = state.units.map((u) =>
+    u.uid === uid ? { ...u, hasActed: true } : u
+  );
+
+  let nextState: GameState = {
+    ...state,
+    tiles: nextTiles,
+    units: nextUnits,
+    undoMove: null,
+    log: appendLog(state.log, state.turn, unit.faction, logText, 'capture'),
+  };
+
+  const result = evaluateGameResult(nextState);
+  if (result !== nextState.result) {
+    nextState = {
+      ...nextState,
+      result,
+      log: appendLog(
+        nextState.log,
+        nextState.turn,
+        unit.faction,
+        result === 'major_victory'
+          ? '電撃大勝利！早期に敵司令部を制圧！'
+          : result === 'victory'
+          ? '勝利！敵司令部を制圧！'
+          : '敗北…味方司令部が陥落！',
+        'alert'
+      ),
+    };
+  }
+  return nextState;
+}
+
+export function getResuppliableNeighbors(state: GameState, unit: UnitInstance): UnitInstance[] {
+  const spec = getUnitSpec(unit.specId);
+  if (!spec.canResupply || unit.hasActed) return [];
+  const neighbors = getNeighbors(unit.col, unit.row, state.width, state.height);
+  const targets: UnitInstance[] = [];
+  for (const n of neighbors) {
+    const other = getUnitAt(state, n.col, n.row);
+    if (!other || other.faction !== unit.faction) continue;
+    const oSpec = getUnitSpec(other.specId);
+    if (oSpec.domain !== 'land') continue;
+    const needsFuel = other.fuel < oSpec.maxFuel;
+    const needsAmmo = oSpec.weapons.some((w, i) => (other.ammo[i] ?? 0) < w.maxAmmo);
+    if (needsFuel || needsAmmo) {
+      targets.push(other);
+    }
+  }
+  return targets;
+}
+
+export function resupplyAdjacent(state: GameState, uid: string): GameState {
+  if (state.result !== 'ongoing') return state;
+  const unit = state.units.find((u) => u.uid === uid);
+  if (!unit || unit.faction !== state.activeFaction) return state;
+
+  const targets = getResuppliableNeighbors(state, unit);
+  if (targets.length === 0) return state;
+
+  const targetIds = new Set(targets.map((t) => t.uid));
+  const nextUnits = state.units.map((u) => {
+    if (u.uid === uid) {
+      return { ...u, hasActed: true };
+    }
+    if (targetIds.has(u.uid)) {
+      const oSpec = getUnitSpec(u.specId);
+      return {
+        ...u,
+        fuel: oSpec.maxFuel,
+        ammo: oSpec.weapons.map((w) => w.maxAmmo),
+      };
+    }
+    return u;
+  });
+
+  const spec = getUnitSpec(unit.specId);
+  return {
+    ...state,
+    units: nextUnits,
+    undoMove: null,
+    log: appendLog(
+      state.log,
+      state.turn,
+      unit.faction,
+      `${spec.shortName}が隣接${targets.length}部隊の燃料・弾薬を補給`,
+      'supply'
+    ),
+  };
+}
+
+export function canEvolveUnit(state: GameState, unit: UnitInstance): boolean {
+  if (unit.hasActed || unit.faction !== state.activeFaction) return false;
+  const spec = getUnitSpec(unit.specId);
+  if (!spec.evolveTo || spec.evolveXp === undefined || spec.evolveCost === undefined) {
+    return false;
+  }
+  if (unit.xp < spec.evolveXp) return false;
+  if (state.funds[unit.faction] < spec.evolveCost) return false;
+  const tile = getTileAt(state, unit.col, unit.row);
+  if (!tile || tile.owner !== unit.faction) return false;
+  const requiredTerrain = spec.domain === 'air' ? 'airport' : 'factory';
+  return tile.terrain === requiredTerrain;
+}
+
+export function evolveUnit(state: GameState, uid: string): GameState {
+  if (state.result !== 'ongoing') return state;
+  const unit = state.units.find((u) => u.uid === uid);
+  if (!unit || !canEvolveUnit(state, unit)) return state;
+
+  const oldSpec = getUnitSpec(unit.specId);
+  if (!oldSpec.evolveTo || oldSpec.evolveCost === undefined) return state;
+  const newSpec = getUnitSpec(oldSpec.evolveTo);
+  const cost = oldSpec.evolveCost;
+
+  const nextUnits = state.units.map((u) =>
+    u.uid === uid
+      ? {
+          ...u,
+          specId: newSpec.id,
+          hp: 10,
+          fuel: newSpec.maxFuel,
+          ammo: newSpec.weapons.map((w) => w.maxAmmo),
+          hasActed: true,
+        }
+      : u
+  );
+
+  return {
+    ...state,
+    units: nextUnits,
+    funds: {
+      ...state.funds,
+      [unit.faction]: state.funds[unit.faction] - cost,
+    },
+    undoMove: null,
+    log: appendLog(
+      state.log,
+      state.turn,
+      unit.faction,
+      `${oldSpec.shortName}が${newSpec.shortName}へ機種転換・進化！`,
+      'evolve'
+    ),
+  };
+}
+
+export function waitUnit(state: GameState, uid: string): GameState {
+  if (state.result !== 'ongoing') return state;
+  const unit = state.units.find((u) => u.uid === uid);
+  if (!unit || unit.faction !== state.activeFaction) return state;
+  return {
+    ...state,
+    units: state.units.map((u) => (u.uid === uid ? { ...u, hasActed: true } : u)),
+    undoMove: null,
+  };
+}
+
+export function produceUnit(
+  state: GameState,
+  specId: string,
+  col: number,
+  row: number
+): GameState {
+  if (state.result !== 'ongoing') return state;
+  const tile = getTileAt(state, col, row);
+  if (!tile || tile.owner !== state.activeFaction) return state;
+  if (tile.terrain !== 'factory' && tile.terrain !== 'airport') return state;
+  if (getUnitAt(state, col, row)) return state;
+
+  const spec = getUnitSpec(specId);
+  if (spec.faction !== state.activeFaction) return state;
+  if (tile.terrain === 'factory' && spec.domain !== 'land') return state;
+  if (tile.terrain === 'airport' && spec.domain !== 'air') return state;
+  if (state.funds[state.activeFaction] < spec.cost) return state;
+
+  const newUnit: UnitInstance = {
+    uid: `u${state.nextUid}`,
+    specId: spec.id,
+    faction: state.activeFaction,
+    col,
+    row,
+    hp: 10,
+    fuel: spec.maxFuel,
+    ammo: spec.weapons.map((w) => w.maxAmmo),
+    xp: 0,
+    hasMoved: true,
+    hasActed: true,
+  };
+
+  return {
+    ...state,
+    units: [...state.units, newUnit],
+    nextUid: state.nextUid + 1,
+    funds: {
+      ...state.funds,
+      [state.activeFaction]: state.funds[state.activeFaction] - spec.cost,
+    },
+    stats: {
+      ...state.stats,
+      unitsProduced: {
+        ...state.stats.unitsProduced,
+        [state.activeFaction]: state.stats.unitsProduced[state.activeFaction] + 1,
+      },
+    },
+    undoMove: null,
+    log: appendLog(
+      state.log,
+      state.turn,
+      state.activeFaction,
+      `${spec.name}を生産配備（費用 ${spec.cost}）`,
+      'produce'
+    ),
+  };
+}
+
+function nextWeather(current: WeatherType, rng: number): WeatherType {
+  if (current === 'clear') {
+    if (rng < 0.7) return 'clear';
+    if (rng < 0.92) return 'cloudy';
+    return 'rain';
+  }
+  if (current === 'cloudy') {
+    if (rng < 0.45) return 'clear';
+    if (rng < 0.8) return 'cloudy';
+    return 'rain';
+  }
+  if (rng < 0.5) return 'cloudy';
+  if (rng < 0.75) return 'clear';
+  return 'rain';
+}
+
+export function getFactionIncome(state: GameState, faction: Faction): number {
+  let income = 0;
+  for (const tile of state.tiles) {
+    if (tile.owner === faction) {
+      income += getTerrainSpec(tile.terrain).income;
+    }
+  }
+  return income;
+}
+
+export function endTurn(state: GameState, rngFn: () => number = Math.random): GameState {
+  if (state.result !== 'ongoing') return state;
+
+  const nextFaction: Faction = state.activeFaction === 'germany' ? 'allies' : 'germany';
+  const nextTurn = nextFaction === 'germany' ? state.turn + 1 : state.turn;
+
+  let log = state.log;
+  let weather = state.weather;
+  if (nextFaction === 'germany' && nextTurn <= state.maxTurns) {
+    weather = nextWeather(state.weather, rngFn());
+    if (weather !== state.weather) {
+      const label = weather === 'clear' ? '晴天' : weather === 'cloudy' ? '曇天' : '雨天';
+      log = appendLog(log, nextTurn, nextFaction, `天候が「${label}」に変化`, 'info');
+    }
+  }
+
+  if (nextTurn > state.maxTurns) {
+    return {
+      ...state,
+      turn: state.maxTurns,
+      result: 'draw',
+      undoMove: null,
+      log: appendLog(log, state.maxTurns, 'germany', '制限ターン到達・引き分け。', 'alert'),
+    };
+  }
+
+  const income = getFactionIncome(state, nextFaction);
+  let factionFunds = state.funds[nextFaction] + income;
+
+  const occupiedKeys = new Set(state.units.map((u) => hexKey(u.col, u.row)));
+  const nextTiles = state.tiles.map((t) => {
+    if (t.maxCapture > 0 && t.captureProgress < t.maxCapture && !occupiedKeys.has(hexKey(t.col, t.row))) {
+      return { ...t, captureProgress: t.maxCapture };
+    }
+    return t;
+  });
+
+  const nextUnits: UnitInstance[] = [];
+  const nextStats = {
+    unitsDestroyed: { ...state.stats.unitsDestroyed },
+    unitsLost: { ...state.stats.unitsLost },
+    unitsProduced: { ...state.stats.unitsProduced },
+  };
+
+  for (const u of state.units) {
+    if (u.faction !== nextFaction) {
+      nextUnits.push(u);
+      continue;
+    }
+
+    const spec = getUnitSpec(u.specId);
+    const tile = getTileAt({ ...state, tiles: nextTiles }, u.col, u.row);
+    const onFriendlyAirport = tile?.owner === nextFaction && tile.terrain === 'airport';
+    const onFriendlyLandBase =
+      tile?.owner === nextFaction &&
+      (tile.terrain === 'city' || tile.terrain === 'factory' || tile.terrain === 'hq');
+
+    let fuel = u.fuel;
+    let ammo = [...u.ammo];
+    let hp = u.hp;
+
+    if (spec.domain === 'air' && !onFriendlyAirport) {
+      fuel = Math.max(0, fuel - 2);
+      if (fuel <= 0) {
+        log = appendLog(log, nextTurn, nextFaction, `${spec.shortName}が燃料切れで墜落！`, 'alert');
+        nextStats.unitsLost[nextFaction] += 1;
+        continue;
+      }
+    }
+
+    if ((spec.domain === 'land' && onFriendlyLandBase) || (spec.domain === 'air' && onFriendlyAirport)) {
+      fuel = spec.maxFuel;
+      ammo = spec.weapons.map((w) => w.maxAmmo);
+      if (hp < 10) {
+        const want = Math.min(2, 10 - hp);
+        const unitCost = Math.max(10, Math.floor(spec.cost * 0.1));
+        const affordable = Math.min(want, Math.floor(factionFunds / unitCost));
+        if (affordable > 0) {
+          hp += affordable;
+          factionFunds -= affordable * unitCost;
+        }
+      }
+    }
+
+    nextUnits.push({
+      ...u,
+      hp,
+      fuel,
+      ammo,
+      hasMoved: false,
+      hasActed: false,
+    });
+  }
+
+  const nextState: GameState = {
+    ...state,
+    turn: nextTurn,
+    activeFaction: nextFaction,
+    weather,
+    tiles: nextTiles,
+    units: nextUnits,
+    funds: {
+      ...state.funds,
+      [nextFaction]: factionFunds,
+    },
+    undoMove: null,
+    stats: nextStats,
+    log: appendLog(
+      log,
+      nextTurn,
+      nextFaction,
+      `${nextFaction === 'germany' ? 'ドイツ軍' : '連合軍'} ターン${nextTurn}（収入+${income}）`,
+      'info'
+    ),
+  };
+
+  const result = evaluateGameResult(nextState);
+  return result !== nextState.result ? { ...nextState, result } : nextState;
+}

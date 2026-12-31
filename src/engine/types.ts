@@ -1,0 +1,213 @@
+export type Faction = 'germany' | 'allies';
+export type Domain = 'land' | 'air' | 'sea';
+export type MoveType = 'foot' | 'tracked' | 'wheeled' | 'air' | 'naval';
+export type ArmorClass = 'soft' | 'armor' | 'air' | 'ship';
+export type UnitCategory =
+  | 'infantry'
+  | 'armor'
+  | 'artillery'
+  | 'aa'
+  | 'fighter'
+  | 'bomber'
+  | 'supply'
+  | 'naval';
+
+export type TerrainType =
+  | 'plain'
+  | 'forest'
+  | 'road'
+  | 'river'
+  | 'bridge'
+  | 'mountain'
+  | 'city'
+  | 'factory'
+  | 'airport'
+  | 'hq';
+
+export type WeatherType = 'clear' | 'cloudy' | 'rain';
+
+export interface HexCoord {
+  col: number;
+  row: number;
+}
+
+export interface WeaponSpec {
+  id: string;
+  name: string;
+  minRange: number;
+  maxRange: number;
+  maxAmmo: number;
+  power: Record<ArmorClass, number>;
+}
+
+export interface UnitSpec {
+  id: string;
+  name: string;
+  shortName: string;
+  faction: Faction;
+  category: UnitCategory;
+  domain: Domain;
+  moveType: MoveType;
+  armorClass: ArmorClass;
+  cost: number;
+  movePoints: number;
+  maxFuel: number;
+  vision: number;
+  canCapture: boolean;
+  canMoveAndFire: boolean;
+  canResupply: boolean;
+  weapons: WeaponSpec[];
+  evolveTo?: string;
+  evolveXp?: number;
+  evolveCost?: number;
+}
+
+export interface UnitInstance {
+  uid: string;
+  specId: string;
+  faction: Faction;
+  col: number;
+  row: number;
+  hp: number;
+  fuel: number;
+  ammo: number[];
+  xp: number;
+  hasMoved: boolean;
+  hasActed: boolean;
+}
+
+export interface HexTile {
+  col: number;
+  row: number;
+  terrain: TerrainType;
+  owner: Faction | null;
+  captureProgress: number;
+  maxCapture: number;
+}
+
+export interface MoveUndoSnapshot {
+  uid: string;
+  fromCol: number;
+  fromRow: number;
+  prevFuel: number;
+  prevHasMoved: boolean;
+}
+
+export interface CombatForecast {
+  attackerUid: string;
+  defenderUid: string;
+  attackerWeaponIndex: number;
+  attackerWeaponName: string;
+  defenderWeaponIndex: number | null;
+  defenderWeaponName: string | null;
+  expectedAttackerDmg: number;
+  expectedDefenderDmg: number;
+  attackerSurvivesHp: number;
+  defenderSurvivesHp: number;
+  canCounter: boolean;
+  defenderTerrainDef: number;
+  attackerTerrainDef: number;
+  distance: number;
+}
+
+export interface CombatResult {
+  attackerUid: string;
+  defenderUid: string;
+  attackerSpecId: string;
+  defenderSpecId: string;
+  attackerFaction: Faction;
+  defenderFaction: Faction;
+  attackerStartHp: number;
+  defenderStartHp: number;
+  attackerEndHp: number;
+  defenderEndHp: number;
+  attackerDamageDealt: number;
+  defenderDamageDealt: number;
+  attackerWeaponName: string;
+  defenderWeaponName: string | null;
+  attackerWeaponIndex: number;
+  defenderWeaponIndex: number | null;
+  countered: boolean;
+  attackerDestroyed: boolean;
+  defenderDestroyed: boolean;
+  attackerXpGained: number;
+  defenderXpGained: number;
+  attackerRankedUp: boolean;
+  defenderRankedUp: boolean;
+  attackerNewRank: number;
+  defenderNewRank: number;
+  attackerTerrain: TerrainType;
+  defenderTerrain: TerrainType;
+  distance: number;
+}
+
+export type GameResult = 'ongoing' | 'major_victory' | 'victory' | 'draw' | 'defeat';
+
+export interface LogEntry {
+  turn: number;
+  faction: Faction;
+  text: string;
+  kind: 'info' | 'combat' | 'capture' | 'supply' | 'produce' | 'evolve' | 'alert';
+}
+
+export interface GameStats {
+  unitsDestroyed: Record<Faction, number>;
+  unitsLost: Record<Faction, number>;
+  unitsProduced: Record<Faction, number>;
+}
+
+export interface GameState {
+  scenarioId: string;
+  scenarioName: string;
+  scenarioSubtitle: string;
+  turn: number;
+  maxTurns: number;
+  majorVictoryTurn: number;
+  activeFaction: Faction;
+  weather: WeatherType;
+  fogOfWar: boolean;
+  width: number;
+  height: number;
+  tiles: HexTile[];
+  units: UnitInstance[];
+  funds: Record<Faction, number>;
+  nextUid: number;
+  result: GameResult;
+  log: LogEntry[];
+  undoMove: MoveUndoSnapshot | null;
+  stats: GameStats;
+}
+
+export interface TerrainSpec {
+  id: TerrainType;
+  name: string;
+  defense: number;
+  income: number;
+  capturable: boolean;
+  moveCost: Record<MoveType, number>;
+}
+
+export interface ScenarioUnitPlacement {
+  specId: string;
+  col: number;
+  row: number;
+  hp?: number;
+  xp?: number;
+}
+
+export interface ScenarioDef {
+  id: string;
+  name: string;
+  subtitle: string;
+  description: string;
+  width: number;
+  height: number;
+  maxTurns: number;
+  majorVictoryTurn: number;
+  initialWeather: WeatherType;
+  initialFunds: Record<Faction, number>;
+  defaultTerrain: TerrainType;
+  tileRows: string[];
+  owners: Array<{ col: number; row: number; owner: Faction }>;
+  units: ScenarioUnitPlacement[];
+}
