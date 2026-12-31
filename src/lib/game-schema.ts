@@ -1,7 +1,9 @@
 import { z } from 'zod';
+import { BLITZKRIEG_CAMPAIGN } from '@/data/campaign';
 import { SCENARIOS } from '@/data/scenarios';
 import { TERRAINS } from '@/data/terrains';
 import { UNITS } from '@/data/units';
+import type { CampaignDef } from '@/engine/campaign';
 import { TILE_CHAR_MAP } from '@/engine/gameState';
 import { hexKey } from '@/engine/hex';
 import type { ScenarioDef, TerrainSpec, UnitSpec } from '@/engine/types';
@@ -151,18 +153,121 @@ export const scenarioQuerySchema = z.object({
     .optional(),
 });
 
+export const campaignBranchTargetSchema = z.object({
+  nextScenarioId: z.string().regex(/^[a-z0-9_-]{1,64}$/).nullable(),
+  routeLabel: z.string().min(1),
+  summary: z.string(),
+  bonusFunds: z.number().int().min(0),
+});
+
+export const campaignNodeDefSchema = z.object({
+  scenarioId: z.string().regex(/^[a-z0-9_-]{1,64}$/),
+  stage: z.number().int().min(1),
+  title: z.string().min(1),
+  subtitle: z.string(),
+  branches: z.object({
+    major_victory: campaignBranchTargetSchema,
+    victory: campaignBranchTargetSchema,
+    draw: campaignBranchTargetSchema,
+    defeat: campaignBranchTargetSchema,
+  }),
+});
+
+export const campaignDefSchema = z.object({
+  id: z.string().regex(/^[a-z0-9_-]{1,64}$/),
+  name: z.string().min(1),
+  description: z.string(),
+  startNodeId: z.string().regex(/^[a-z0-9_-]{1,64}$/),
+  nodes: z.array(campaignNodeDefSchema).min(1),
+});
+
+export function validateCampaignGraph(
+  campaign: CampaignDef,
+  scenarioIds: Set<string>
+): string[] {
+  const errors: string[] = [];
+  const parsed = campaignDefSchema.safeParse(campaign);
+  if (!parsed.success) {
+    errors.push(`campaign "${campaign.id}": ${parsed.error.message}`);
+    return errors;
+  }
+
+  const nodeMap = new Map<string, CampaignDef['nodes'][number]>();
+  for (const node of campaign.nodes) {
+    if (nodeMap.has(node.scenarioId)) {
+      errors.push(`campaign "${campaign.id}": duplicate node "${node.scenarioId}"`);
+      continue;
+    }
+    nodeMap.set(node.scenarioId, node);
+    if (!scenarioIds.has(node.scenarioId)) {
+      errors.push(`campaign "${campaign.id}": node references unknown scenario "${node.scenarioId}"`);
+    }
+  }
+
+  if (!nodeMap.has(campaign.startNodeId)) {
+    errors.push(`campaign "${campaign.id}": startNodeId "${campaign.startNodeId}" not found in nodes`);
+  }
+
+  for (const node of campaign.nodes) {
+    for (const [outcome, branch] of Object.entries(node.branches)) {
+      if (branch.nextScenarioId === null) continue;
+      if (!scenarioIds.has(branch.nextScenarioId)) {
+        errors.push(
+          `campaign "${campaign.id}": node "${node.scenarioId}" (${outcome}) references unknown scenario "${branch.nextScenarioId}"`
+        );
+      } else if (!nodeMap.has(branch.nextScenarioId)) {
+        errors.push(
+          `campaign "${campaign.id}": node "${node.scenarioId}" (${outcome}) targets missing node "${branch.nextScenarioId}"`
+        );
+      }
+    }
+  }
+
+  // 3-color DFS cycle detection: 0 = unvisited, 1 = visiting, 2 = visited
+  const color = new Map<string, number>();
+  const dfs = (nodeId: string): void => {
+    color.set(nodeId, 1);
+    const node = nodeMap.get(nodeId);
+    if (node) {
+      for (const branch of Object.values(node.branches)) {
+        const nextId = branch.nextScenarioId;
+        if (!nextId || !nodeMap.has(nextId)) continue;
+        const nextColor = color.get(nextId) ?? 0;
+        if (nextColor === 1) {
+          errors.push(
+            `campaign "${campaign.id}": cycle detected (${nodeId} -> ${nextId})`
+          );
+        } else if (nextColor === 0) {
+          dfs(nextId);
+        }
+      }
+    }
+    color.set(nodeId, 2);
+  };
+
+  for (const nodeId of nodeMap.keys()) {
+    if ((color.get(nodeId) ?? 0) === 0) {
+      dfs(nodeId);
+    }
+  }
+
+  return errors;
+}
+
 export interface DataValidationSummary {
   status: 'ok';
   terrainsCount: number;
   unitSpecsCount: number;
   scenariosCount: number;
   totalUnitsPlaced: number;
+  campaignNodesCount: number;
 }
 
 export function validateGameData(
   terrains: Record<string, TerrainSpec> = TERRAINS,
   units: Record<string, UnitSpec> = UNITS,
-  scenarios: ScenarioDef[] = SCENARIOS
+  scenarios: ScenarioDef[] = SCENARIOS,
+  campaign?: CampaignDef
 ): DataValidationSummary {
   const errors: string[] = [];
 
@@ -293,6 +398,11 @@ export function validateGameData(
     }
   }
 
+  const targetCampaign = campaign ?? (scenarios === SCENARIOS ? BLITZKRIEG_CAMPAIGN : undefined);
+  if (targetCampaign) {
+    errors.push(...validateCampaignGraph(targetCampaign, scenarioIds));
+  }
+
   if (errors.length > 0) {
     throw new Error(`Game data validation failed:\n- ${errors.join('\n- ')}`);
   }
@@ -303,5 +413,6 @@ export function validateGameData(
     unitSpecsCount: Object.keys(units).length,
     scenariosCount: scenarios.length,
     totalUnitsPlaced,
+    campaignNodesCount: targetCampaign ? targetCampaign.nodes.length : 0,
   };
 }

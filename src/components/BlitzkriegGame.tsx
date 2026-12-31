@@ -4,14 +4,23 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { planNextAiAction } from "@/ai/tacticalAi";
 import { sfx } from "@/audio/sfx";
 import { BattleModal, type AnimSpeed } from "@/components/BattleModal";
+import { CampaignTreeModal } from "@/components/CampaignTreeModal";
 import { HelpModal } from "@/components/HelpModal";
 import { ProductionModal } from "@/components/ProductionModal";
 import { ResultModal } from "@/components/ResultModal";
 import { UnitInfoCard } from "@/components/UnitInfoCard";
 import { ScenarioSelectModal } from "@/components/ScenarioSelectModal";
-import { SCENARIO_1, SCENARIOS } from "@/data/scenarios";
+import { BLITZKRIEG_CAMPAIGN } from "@/data/campaign";
+import { getScenarioById, SCENARIO_1, SCENARIOS } from "@/data/scenarios";
 import { getTerrainSpec } from "@/data/terrains";
 import { getUnitSpec } from "@/data/units";
+import {
+  advanceCampaign,
+  createCampaignState,
+  extractSurvivingCoreUnits,
+  resolveCampaignBranch,
+  type CampaignState,
+} from "@/engine/campaign";
 import { canAttackTarget, forecastCombat, getAttackableTargets, isLongRangeUnit } from "@/engine/combat";
 import {
   attackUnit,
@@ -76,6 +85,10 @@ function sleep(ms: number): Promise<void> {
 export function BlitzkriegGame() {
   const [currentScenario, setCurrentScenario] = useState<ScenarioDef>(SCENARIO_1);
   const [scenarioModalOpen, setScenarioModalOpen] = useState(false);
+  const [campaignState, setCampaignState] = useState<CampaignState>(() =>
+    createCampaignState(BLITZKRIEG_CAMPAIGN)
+  );
+  const [campaignModalOpen, setCampaignModalOpen] = useState(false);
   const [state, setState] = useState<GameState>(() => createScenarioState(SCENARIO_1, false));
   const [selectedUnitUid, setSelectedUnitUid] = useState<string | null>(null);
   const [selectedFacility, setSelectedFacility] = useState<HexCoord | null>(null);
@@ -503,6 +516,10 @@ export function BlitzkriegGame() {
         setHelpModalOpen(false);
         return;
       }
+      if (campaignModalOpen) {
+        setCampaignModalOpen(false);
+        return;
+      }
       if (scenarioModalOpen) {
         setScenarioModalOpen(false);
         return;
@@ -515,7 +532,7 @@ export function BlitzkriegGame() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [handleCancelOrUndo, helpModalOpen, produceModalOpen, scenarioModalOpen]);
+  }, [campaignModalOpen, handleCancelOrUndo, helpModalOpen, produceModalOpen, scenarioModalOpen]);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (e.button !== 0) return;
@@ -620,9 +637,29 @@ export function BlitzkriegGame() {
     if (next.result !== "ongoing") sfx.victory();
   };
 
-  const loadScenario = useCallback((scenario: ScenarioDef) => {
-    const next = createScenarioState(scenario, stateRef.current.fogOfWar);
+  const loadScenario = useCallback((scenario: ScenarioDef, carryoverCount = 0) => {
+    const baseNext = createScenarioState(scenario, stateRef.current.fogOfWar);
+    const next: GameState =
+      carryoverCount > 0
+        ? {
+            ...baseNext,
+            log: [
+              {
+                turn: 1,
+                faction: "germany",
+                text: `精鋭コア部隊 ${carryoverCount} 部隊を前作戦から引き継いで配備！`,
+                kind: "info",
+              },
+              ...baseNext.log,
+            ],
+          }
+        : baseNext;
     setCurrentScenario(scenario);
+    setCampaignState((prev) => ({
+      ...prev,
+      currentScenarioId: scenario.id,
+      completed: false,
+    }));
     stateRef.current = next;
     setState(next);
     setSelectedUnitUid(null);
@@ -631,10 +668,47 @@ export function BlitzkriegGame() {
     hoveredHexRef.current = null;
     setProduceModalOpen(false);
     setScenarioModalOpen(false);
+    setCampaignModalOpen(false);
     setAiBusy(false);
     rendererRef.current?.fitToState(next);
     sfx.turnStart();
   }, []);
+
+  const handleAdvanceCampaign = useCallback(() => {
+    const { nextCampaign, nextScenario } = advanceCampaign(
+      BLITZKRIEG_CAMPAIGN,
+      campaignState,
+      stateRef.current,
+      getScenarioById
+    );
+    setCampaignState(nextCampaign);
+    if (nextScenario) {
+      loadScenario(nextScenario, nextCampaign.coreUnits.length);
+    } else {
+      setCampaignModalOpen(true);
+    }
+  }, [campaignState, loadScenario]);
+
+  const handleRestartCampaign = useCallback(() => {
+    setCampaignState(createCampaignState(BLITZKRIEG_CAMPAIGN));
+    setCampaignModalOpen(false);
+    loadScenario(SCENARIO_1);
+  }, [loadScenario]);
+
+  const resultBranch = useMemo(() => {
+    if (state.result === "ongoing") return null;
+    return resolveCampaignBranch(BLITZKRIEG_CAMPAIGN, state.scenarioId, state.result);
+  }, [state.result, state.scenarioId]);
+
+  const nextScenarioName = useMemo(() => {
+    if (!resultBranch?.nextScenarioId) return null;
+    return getScenarioById(resultBranch.nextScenarioId)?.name ?? resultBranch.nextScenarioId;
+  }, [resultBranch]);
+
+  const survivingCore = useMemo(() => {
+    if (state.result === "ongoing" || state.result === "defeat") return [];
+    return extractSurvivingCoreUnits(state);
+  }, [state]);
 
   const modals = resolveModalVisibility({
     result: state.result,
@@ -642,6 +716,7 @@ export function BlitzkriegGame() {
     produceOpen: produceModalOpen,
     helpOpen: helpModalOpen,
     scenarioOpen: scenarioModalOpen,
+    campaignOpen: campaignModalOpen,
   });
 
   return (
@@ -675,6 +750,17 @@ export function BlitzkriegGame() {
           </span>
         </div>
         <div className="topbar-right">
+          <button
+            type="button"
+            className="cmd-btn"
+            disabled={aiBusy}
+            onClick={() => {
+              setCampaignModalOpen(true);
+              sfx.cursor();
+            }}
+          >
+            戦線ルート
+          </button>
           <button
             type="button"
             className="cmd-btn"
@@ -1121,8 +1207,22 @@ export function BlitzkriegGame() {
       {modals.showResultModal ? (
         <ResultModal
           state={state}
+          nextBranch={resultBranch}
+          nextScenarioName={nextScenarioName}
+          survivingCore={survivingCore}
+          onAdvanceCampaign={handleAdvanceCampaign}
+          onOpenCampaignTree={() => setCampaignModalOpen(true)}
           onRestart={() => loadScenario(currentScenario)}
           onSelectScenario={() => setScenarioModalOpen(true)}
+        />
+      ) : null}
+
+      {modals.showCampaignModal ? (
+        <CampaignTreeModal
+          campaign={BLITZKRIEG_CAMPAIGN}
+          campaignState={campaignState}
+          onClose={() => setCampaignModalOpen(false)}
+          onRestartCampaign={handleRestartCampaign}
         />
       ) : null}
 
