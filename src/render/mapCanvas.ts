@@ -12,6 +12,8 @@ export interface MapViewState {
   reachable: Map<string, ReachableNode>;
   attackableUids: Set<string>;
   selectedFacility: HexCoord | null;
+  capturableReachableKeys: Set<string>;
+  canCaptureSelectedTile: boolean;
   pulseTime: number;
 }
 
@@ -370,7 +372,7 @@ export class MapCanvasRenderer {
 
     ctx.save();
     if (unit.hasActed) {
-      ctx.globalAlpha = 0.56;
+      ctx.globalAlpha = 0.62;
     }
 
     ctx.fillStyle = 'rgba(0,0,0,0.34)';
@@ -413,6 +415,24 @@ export class MapCanvasRenderer {
       ctx.strokeStyle = '#151515';
       ctx.lineWidth = 1;
       ctx.stroke();
+    }
+
+    // Bottom-left "E" (End) badge for acted units
+    if (unit.hasActed) {
+      const ew = r >= 30 ? 15 : 13;
+      const eh = r >= 30 ? 14 : 12;
+      const ex = cx - r * 0.14 - ew;
+      const ey = cy + r * 0.14;
+      ctx.fillStyle = '#181c1a';
+      ctx.fillRect(ex, ey, ew, eh);
+      ctx.strokeStyle = unit.faction === 'germany' ? '#d9a441' : '#8d9986';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(ex, ey, ew, eh);
+      ctx.fillStyle = unit.faction === 'germany' ? '#ffd166' : '#d6dccf';
+      ctx.font = `bold ${r >= 30 ? 10 : 9}px monospace`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('E', ex + ew / 2, ey + eh / 2 + 0.5);
     }
 
     const plateW = r >= 30 ? 20 : 16;
@@ -458,13 +478,34 @@ export class MapCanvasRenderer {
 
     const pulse = 0.5 + 0.5 * Math.sin(view.pulseTime * 0.006);
     for (const node of view.reachable.values()) {
+      const key = hexKey(node.col, node.row);
       const { x, y } = hexToPixel(node.col, node.row, r, this.originX, this.originY);
       this.traceHex(x, y, r - 2);
-      ctx.fillStyle = `rgba(56, 189, 248, ${0.22 + pulse * 0.08})`;
+      const isCapTarget = view.capturableReachableKeys.has(key);
+      ctx.fillStyle = isCapTarget
+        ? `rgba(242, 193, 78, ${0.22 + pulse * 0.14})`
+        : `rgba(56, 189, 248, ${0.22 + pulse * 0.08})`;
       ctx.fill();
-      ctx.strokeStyle = 'rgba(125, 211, 252, 0.85)';
-      ctx.lineWidth = 1.6;
+      ctx.strokeStyle = isCapTarget ? 'rgba(242, 193, 78, 0.95)' : 'rgba(125, 211, 252, 0.85)';
+      ctx.lineWidth = isCapTarget ? 2.2 : 1.6;
       ctx.stroke();
+
+      if (isCapTarget) {
+        const bw = r >= 30 ? 38 : 34;
+        const bh = 13;
+        const bx = x - bw / 2;
+        const by = y - r * 0.58;
+        ctx.fillStyle = '#1c180f';
+        ctx.fillRect(bx, by, bw, bh);
+        ctx.strokeStyle = '#f2c14e';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(bx, by, bw, bh);
+        ctx.fillStyle = '#ffd166';
+        ctx.font = 'bold 9px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('占領可', x, by + bh / 2 + 0.5);
+      }
     }
 
     if (view.selectedFacility) {
@@ -523,6 +564,28 @@ export class MapCanvasRenderer {
       }
       const { x, y } = hexToPixel(unit.col, unit.row, r, this.originX, this.originY);
       this.drawUnit(unit, x, y, r, unit.uid === view.selectedUnitUid);
+
+      if (view.canCaptureSelectedTile && unit.uid === view.selectedUnitUid) {
+        this.traceHex(x, y, r - 2);
+        ctx.strokeStyle = `rgba(255, 209, 102, ${0.65 + pulse * 0.35})`;
+        ctx.lineWidth = 3;
+        ctx.stroke();
+
+        const bw = 38;
+        const bh = 14;
+        const bx = x - bw / 2;
+        const by = y - r * 0.72;
+        ctx.fillStyle = '#7d5b22';
+        ctx.fillRect(bx, by, bw, bh);
+        ctx.strokeStyle = '#ffd166';
+        ctx.lineWidth = 1.2;
+        ctx.strokeRect(bx, by, bw, bh);
+        ctx.fillStyle = '#fff8dc';
+        ctx.font = 'bold 10px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('占領!', x, by + bh / 2 + 0.5);
+      }
 
       if (view.attackableUids.has(unit.uid)) {
         this.traceHex(x, y, r - 2.5);

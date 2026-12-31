@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { planNextAiAction } from "@/ai/tacticalAi";
 import { sfx } from "@/audio/sfx";
 import { BattleModal, type AnimSpeed } from "@/components/BattleModal";
+import { HelpModal } from "@/components/HelpModal";
 import { ProductionModal } from "@/components/ProductionModal";
 import { ResultModal } from "@/components/ResultModal";
 import { SCENARIO_1 } from "@/data/scenario1";
@@ -12,12 +13,13 @@ import { getUnitSpec } from "@/data/units";
 import { forecastCombat, getAttackableTargets, getRankName } from "@/engine/combat";
 import {
   attackUnit,
-  canCaptureTile,
   canEvolveUnit,
   captureTile,
+  countUnactedUnits,
   createScenarioState,
   endTurn,
   evolveUnit,
+  getCapturePreview,
   getFactionIncome,
   getResuppliableNeighbors,
   moveUnit,
@@ -26,6 +28,7 @@ import {
   undoLastMove,
   waitUnit,
 } from "@/engine/gameState";
+import { hexKey } from "@/engine/hex";
 import { computeReachableHexes, getTileAt, getUnitAt } from "@/engine/movement";
 import type { CombatResult, GameState, HexCoord, UnitInstance } from "@/engine/types";
 import { isUnitVisibleTo } from "@/engine/visibility";
@@ -62,6 +65,7 @@ export function BlitzkriegGame() {
   const [selectedFacility, setSelectedFacility] = useState<HexCoord | null>(null);
   const [hoveredHex, setHoveredHex] = useState<HexCoord | null>(null);
   const [produceModalOpen, setProduceModalOpen] = useState(false);
+  const [helpModalOpen, setHelpModalOpen] = useState(false);
   const [aiBusy, setAiBusy] = useState(false);
   const [animSpeed, setAnimSpeed] = useState<AnimSpeed>("normal");
   const [soundEnabled, setSoundEnabled] = useState(true);
@@ -82,12 +86,16 @@ export function BlitzkriegGame() {
     reachable: ReturnType<typeof computeReachableHexes>;
     attackableUids: Set<string>;
     selectedFacility: HexCoord | null;
+    capturableReachableKeys: Set<string>;
+    canCaptureSelectedTile: boolean;
   }>({
     selectedUnitUid: null,
     hoveredHex: null,
     reachable: new Map(),
     attackableUids: new Set(),
     selectedFacility: null,
+    capturableReachableKeys: new Set(),
+    canCaptureSelectedTile: false,
   });
 
   useEffect(() => {
@@ -109,6 +117,27 @@ export function BlitzkriegGame() {
     }
     return selectedUnit.hasMoved || selectedUnit.hasActed ? new Map() : computeReachableHexes(state, selectedUnit);
   }, [aiBusy, selectedUnit, state]);
+
+  const capturePreview = useMemo(() => {
+    if (!selectedUnit || aiBusy || state.activeFaction !== "germany") return null;
+    return getCapturePreview(state, selectedUnit);
+  }, [aiBusy, selectedUnit, state]);
+
+  const capturableReachableKeys = useMemo(() => {
+    const keys = new Set<string>();
+    if (!selectedUnit || selectedUnit.faction !== "germany" || selectedUnit.hasActed || aiBusy) {
+      return keys;
+    }
+    if (!getUnitSpec(selectedUnit.specId).canCapture) return keys;
+    for (const node of reachable.values()) {
+      const tile = getTileAt(state, node.col, node.row);
+      if (!tile) continue;
+      if (getTerrainSpec(tile.terrain).capturable && tile.owner !== selectedUnit.faction) {
+        keys.add(hexKey(node.col, node.row));
+      }
+    }
+    return keys;
+  }, [aiBusy, reachable, selectedUnit, state]);
 
   const attackableUids = useMemo(() => {
     if (!selectedUnit || selectedUnit.faction !== "germany" || state.activeFaction !== "germany" || aiBusy) {
@@ -138,8 +167,10 @@ export function BlitzkriegGame() {
       reachable,
       attackableUids,
       selectedFacility,
+      capturableReachableKeys,
+      canCaptureSelectedTile: capturePreview !== null,
     };
-  }, [attackableUids, hoveredHex, reachable, selectedFacility, selectedUnitUid]);
+  }, [attackableUids, capturableReachableKeys, capturePreview, hoveredHex, reachable, selectedFacility, selectedUnitUid]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -405,6 +436,7 @@ export function BlitzkriegGame() {
   const gerBases = countBases(state, "germany");
   const allBases = countBases(state, "allies");
   const gerIncome = getFactionIncome(state, "germany");
+  const unactedStats = countUnactedUnits(state, "germany");
   const canUndo = Boolean(state.undoMove) && !aiBusy && state.activeFaction === "germany";
 
   const inspectCoord = hoveredHex ?? selectedFacility ?? (selectedUnit ? { col: selectedUnit.col, row: selectedUnit.row } : null);
@@ -421,12 +453,26 @@ export function BlitzkriegGame() {
     (facilityTile.terrain === "factory" || facilityTile.terrain === "airport") &&
     !getUnitAt(state, facilityTile.col, facilityTile.row);
 
-  let hintText = "味方ユニットで移動・攻撃 / 自軍の工場・空港で生産";
-  if (selectedUnit && selectedUnit.faction === "germany" && !selectedUnit.hasActed && !aiBusy) {
-    hintText = "青マス:移動先 / 赤枠:攻撃対象 / 行動後は「待機」";
+  let hintText = "歩兵を中立/敵拠点へ移動して占領 / 行動終了した部隊には左下に E マーク表示";
+  if (capturePreview && selectedUnit) {
+    hintText = `この${capturePreview.terrainName}は占領できます！「占領」ボタンを押してください（占領度0で制圧）`;
+  } else if (selectedUnit && selectedUnit.faction === "germany" && !selectedUnit.hasActed && !aiBusy) {
+    hintText = getUnitSpec(selectedUnit.specId).canCapture
+      ? "青マス:移動 / 黃枠「占領可」:拠点へ移動して占領 / 赤枠:攻撃"
+      : "青マス:移動先 / 赤枠:攻撃対象 / 行動後は「待機」";
   } else if (canProduceHere && facilityTile) {
     hintText = `${getTerrainSpec(facilityTile.terrain).name}(${facilityTile.col},${facilityTile.row}) 選択中`;
   }
+
+  const handleCaptureSelected = () => {
+    if (!selectedUnit || aiBusy) return;
+    const next = captureTile(stateRef.current, selectedUnit.uid);
+    stateRef.current = next;
+    setState(next);
+    sfx.capture();
+    setSelectedUnitUid(null);
+    if (next.result !== "ongoing") sfx.victory();
+  };
 
   return (
     <div id="app">
@@ -442,6 +488,11 @@ export function BlitzkriegGame() {
               {state.turn}/{state.maxTurns}
             </strong>
           </span>
+          <span className="stat-chip">
+            <span className="lbl">未行動</span>
+            <strong>{unactedStats.unacted}</strong>
+            <span className="lbl">/{unactedStats.total}</span>
+          </span>
           <span className="stat-chip">{weatherLabel(state.weather)}</span>
           <span className="stat-chip">
             <span className="lbl">資金</span>
@@ -454,6 +505,16 @@ export function BlitzkriegGame() {
           </span>
         </div>
         <div className="topbar-right">
+          <button
+            type="button"
+            className="cmd-btn"
+            onClick={() => {
+              setHelpModalOpen(true);
+              sfx.cursor();
+            }}
+          >
+            操作ガイド
+          </button>
           <button
             type="button"
             className={`cmd-btn ${state.fogOfWar ? "active" : ""}`}
@@ -568,26 +629,35 @@ export function BlitzkriegGame() {
               </button>
             </div>
             {aiBusy ? <div className="ai-banner">敵軍思考中…</div> : null}
+            {selectedUnit && capturePreview && !aiBusy ? (
+              <div className="capture-floating-bar">
+                <span className="capture-floating-text">
+                  {capturePreview.terrainName}を占領可能（占領度 {capturePreview.currentProgress} → {capturePreview.nextProgress}）
+                </span>
+                <button
+                  type="button"
+                  className="cmd-btn primary"
+                  onClick={handleCaptureSelected}
+                >
+                  {capturePreview.willComplete ? "占領を完了する！" : "この拠点を占領する"}
+                </button>
+              </div>
+            ) : null}
           </div>
 
           <div className="action-bar">
             <div className="action-buttons">
               {selectedUnit && selectedUnit.faction === "germany" && !selectedUnit.hasActed && !aiBusy ? (
                 <>
-                  {canCaptureTile(state, selectedUnit) ? (
+                  {capturePreview ? (
                     <button
                       type="button"
                       className="cmd-btn primary"
-                      onClick={() => {
-                        const next = captureTile(stateRef.current, selectedUnit.uid);
-                        stateRef.current = next;
-                        setState(next);
-                        sfx.capture();
-                        setSelectedUnitUid(null);
-                        if (next.result !== "ongoing") sfx.victory();
-                      }}
+                      onClick={handleCaptureSelected}
                     >
-                      占領
+                      {capturePreview.willComplete
+                        ? "占領完了！"
+                        : `占領（残${capturePreview.currentProgress}→${capturePreview.nextProgress}）`}
                     </button>
                   ) : null}
                   {getResuppliableNeighbors(state, selectedUnit).length > 0 ? (
@@ -678,6 +748,34 @@ export function BlitzkriegGame() {
                     {inspectTile.captureProgress}/{inspectTile.maxCapture}
                   </div>
                 ) : null}
+                {getTerrainSpec(inspectTile.terrain).capturable && inspectTile.owner !== "germany" ? (
+                  selectedUnit &&
+                  capturePreview &&
+                  inspectTile.col === selectedUnit.col &&
+                  inspectTile.row === selectedUnit.row &&
+                  !aiBusy ? (
+                    <button
+                      type="button"
+                      className="cmd-btn primary sidebar-capture-btn"
+                      onClick={handleCaptureSelected}
+                    >
+                      {capturePreview.willComplete
+                        ? "占領を完了する！"
+                        : `占領する（残${capturePreview.currentProgress}→${capturePreview.nextProgress}）`}
+                    </button>
+                  ) : selectedUnit &&
+                    inspectTile.col === selectedUnit.col &&
+                    inspectTile.row === selectedUnit.row &&
+                    !getUnitSpec(selectedUnit.specId).canCapture ? (
+                    <div className="capture-tip warn">
+                      ※この部隊は占領不可（歩兵で占領してください）
+                    </div>
+                  ) : (
+                    <div className="capture-tip">
+                      占領方法: 歩兵をこのマスへ移動 →「占領」を押す（占領度0で制圧）
+                    </div>
+                  )
+                ) : null}
               </>
             ) : (
               <div className="unit-sub">マップ上のヘックスにカーソルを合わせてください。</div>
@@ -741,6 +839,16 @@ export function BlitzkriegGame() {
                         移動 {spec.movePoints} / 索敵 {spec.vision} / {getRankName(displayUnit.xp)} (XP:{displayUnit.xp})
                       </div>
                     </div>
+                  </div>
+                  <div className="unit-status-row">
+                    {displayUnit.faction === "germany" ? (
+                      <span className={`unit-status-pill ${displayUnit.hasActed ? "acted" : "ready"}`}>
+                        {displayUnit.hasActed ? "行動済 (E)" : "行動可能"}
+                      </span>
+                    ) : null}
+                    {spec.canCapture ? (
+                      <span className="capture-capable-tag">拠点占領可</span>
+                    ) : null}
                   </div>
                   <div className="bar-row">
                     <span className="bar-lbl">戦力</span>
@@ -837,6 +945,10 @@ export function BlitzkriegGame() {
           }}
           onClose={() => setProduceModalOpen(false)}
         />
+      ) : null}
+
+      {helpModalOpen ? (
+        <HelpModal onClose={() => setHelpModalOpen(false)} />
       ) : null}
 
       {state.result !== "ongoing" ? (

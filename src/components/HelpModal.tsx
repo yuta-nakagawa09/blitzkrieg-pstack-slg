@@ -1,0 +1,91 @@
+"use client";
+
+export interface HelpModalProps {
+  onClose: () => void;
+}
+
+export function HelpModal({ onClose }: HelpModalProps) {
+  return (
+    <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="操作ガイド">
+      <div className="modal-box panel-box help-modal-box">
+        <div className="modal-head">
+          <h2>作戦マニュアル — 操作ガイド</h2>
+          <button type="button" className="cmd-btn" onClick={onClose}>
+            閉じる
+          </button>
+        </div>
+
+        <div className="help-grid">
+          <section className="help-section">
+            <h3>1. 都市・拠点の占領方法</h3>
+            <ul>
+              <li>
+                占領できるのは <strong>歩兵のみ</strong>（部隊情報に <span className="capture-capable-tag">拠点占領可</span> 表示）。戦車や砲兵は占領できません。
+              </li>
+              <li>
+                歩兵を選択すると、移動範囲内にある中立・敵の都市／工場／空港／司令部が <strong>黄色の「占領可」</strong> で光ります。
+              </li>
+              <li>
+                そのマスへ移動したら、画面下またはマップ上に表示される <strong>「この拠点を占領する」／「占領」</strong> ボタンを押します。
+              </li>
+              <li>
+                占領度 <code>20</code> を歩兵の現在戦力（HP）ぶん削り、<code>0</code> になると制圧完了！敵司令部を制圧すれば即時勝利です。
+              </li>
+            </ul>
+          </section>
+
+          <section className="help-section">
+            <h3>2. 行動終了（Eマーク）とターン進行</h3>
+            <ul>
+              <li>
+                攻撃・占領・補給・進化・待機を行ったユニットは少し暗くなり、<strong>左下に黄色の「E」マーク</strong> が付きます。
+              </li>
+              <li>
+                上部バーの <strong>「未行動 X/Y」</strong> で、まだ動かせる自軍部隊の残数を確認できます。
+              </li>
+              <li>
+                すべて動かし終えたら右上の <strong>「ターン終了」</strong> を押すと、連合軍 AI の手番になります。
+              </li>
+            </ul>
+          </section>
+
+          <section className="help-section">
+            <h3>3. 生産・補給・機種転換（進化）</h3>
+            <ul>
+              <li>
+                <strong>生産</strong>：自軍の空いている工場（陸軍）または空港（航空機）をクリックすると生産モーダルが開きます。
+              </li>
+              <li>
+                <strong>補給・修理</strong>：自軍拠点の上に止まるか、隣接する <strong>オペル補給車</strong> の「補給」コマンドで燃料・弾薬を全回復します。
+              </li>
+              <li>
+                <strong>進化</strong>：規定 XP を貯めた II号/III号戦車を自軍工場で待機させると「機種転換（進化）」で上位戦車へ昇格できます。
+              </li>
+            </ul>
+          </section>
+
+          <section className="help-section">
+            <h3>4. 戦闘・ZOC・間接砲兵</h3>
+            <ul>
+              <li>
+                <strong>ZOC（支配領域）</strong>：敵の隣接マスに入ると移動力が即座に消費され、そのターンはそれ以上奥へ進めません（航空機は地上ZOCを無視）。
+              </li>
+              <li>
+                <strong>間接砲兵（榴弾砲）</strong>：移動せずに射程 <code>2〜3</code> から砲撃でき、敵からの反撃を受けません（移動後の射撃は不可）。
+              </li>
+              <li>
+                <strong>移動取消</strong>：行動を確定する前（攻撃・占領・待機前）であれば、上部「移動取消」で1つ前の位置へ戻せます。
+              </li>
+            </ul>
+          </section>
+        </div>
+
+        <div className="modal-actions">
+          <button type="button" className="cmd-btn primary" onClick={onClose}>
+            作戦に戻る
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

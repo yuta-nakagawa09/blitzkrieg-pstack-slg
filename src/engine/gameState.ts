@@ -260,6 +260,14 @@ export function attackUnit(
   };
 }
 
+export interface CapturePreview {
+  terrainName: string;
+  currentProgress: number;
+  maxCapture: number;
+  nextProgress: number;
+  willComplete: boolean;
+}
+
 export function canCaptureTile(state: GameState, unit: UnitInstance): boolean {
   if (unit.hasActed || unit.faction !== state.activeFaction) return false;
   const spec = getUnitSpec(unit.specId);
@@ -268,6 +276,35 @@ export function canCaptureTile(state: GameState, unit: UnitInstance): boolean {
   if (!tile) return false;
   const tSpec = getTerrainSpec(tile.terrain);
   return tSpec.capturable && tile.owner !== unit.faction;
+}
+
+export function getCapturePreview(state: GameState, unit: UnitInstance): CapturePreview | null {
+  if (!canCaptureTile(state, unit)) return null;
+  const tile = getTileAt(state, unit.col, unit.row);
+  if (!tile) return null;
+  const tSpec = getTerrainSpec(tile.terrain);
+  const nextProgress = Math.max(0, tile.captureProgress - unit.hp);
+  return {
+    terrainName: tSpec.name,
+    currentProgress: tile.captureProgress,
+    maxCapture: tile.maxCapture,
+    nextProgress,
+    willComplete: nextProgress === 0,
+  };
+}
+
+export function countUnactedUnits(
+  state: GameState,
+  faction: Faction
+): { unacted: number; total: number } {
+  let unacted = 0;
+  let total = 0;
+  for (const unit of state.units) {
+    if (unit.faction !== faction) continue;
+    total += 1;
+    if (!unit.hasActed) unacted += 1;
+  }
+  return { unacted, total };
 }
 
 export function captureTile(state: GameState, uid: string): GameState {
