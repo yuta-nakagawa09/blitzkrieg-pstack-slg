@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { planNextAiAction } from '@/ai/tacticalAi';
-import { SCENARIO_1 } from '@/data/scenario1';
+import { SCENARIOS } from '@/data/scenarios';
 import {
   attackUnit,
   captureTile,
@@ -86,36 +86,39 @@ describe('game flow, capture, economy, air fuel, and AI', () => {
     expect(gs.units.some((u) => u.specId === 'ger_bf109')).toBe(false);
   });
 
-  it('AI executes a complete Turn 1 cleanly and hands back to Germany Turn 2', () => {
-    let gs = createScenarioState(SCENARIO_1, false);
-    gs = endTurn(gs, () => 0.2);
-    expect(gs.activeFaction).toBe('allies');
+  it.each(SCENARIOS.map((sc) => [sc.id, sc] as const))(
+    'AI executes a complete Turn 1 cleanly on %s and hands back to Germany Turn 2',
+    (_id, scenario) => {
+      let gs = createScenarioState(scenario, false);
+      gs = endTurn(gs, () => 0.2);
+      expect(gs.activeFaction).toBe('allies');
 
-    let guard = 0;
-    while (gs.activeFaction === 'allies' && gs.result === 'ongoing' && guard < 60) {
-      guard += 1;
-      const action = planNextAiAction(gs);
-      if (action.type === 'end_turn') {
-        gs = endTurn(gs, () => 0.2);
-      } else if (action.type === 'produce') {
-        gs = produceUnit(gs, action.specId, action.col, action.row);
-      } else if (action.type === 'move_and_wait') {
-        gs = moveUnit(gs, action.uid, action.moveTo.col, action.moveTo.row);
-        gs = waitUnit(gs, action.uid);
-      } else if (action.type === 'move_and_capture') {
-        if (action.moveTo) gs = moveUnit(gs, action.uid, action.moveTo.col, action.moveTo.row);
-        gs = captureTile(gs, action.uid);
-      } else if (action.type === 'move_and_attack') {
-        if (action.moveTo) gs = moveUnit(gs, action.uid, action.moveTo.col, action.moveTo.row);
-        const res = attackUnit(gs, action.uid, action.targetUid, () => 0.5);
-        gs = res ? res.nextState : waitUnit(gs, action.uid);
-      } else if (action.type === 'wait') {
-        gs = waitUnit(gs, action.uid);
+      let guard = 0;
+      while (gs.activeFaction === 'allies' && gs.result === 'ongoing' && guard < 80) {
+        guard += 1;
+        const action = planNextAiAction(gs);
+        if (action.type === 'end_turn') {
+          gs = endTurn(gs, () => 0.2);
+        } else if (action.type === 'produce') {
+          gs = produceUnit(gs, action.specId, action.col, action.row);
+        } else if (action.type === 'move_and_wait') {
+          gs = moveUnit(gs, action.uid, action.moveTo.col, action.moveTo.row);
+          gs = waitUnit(gs, action.uid);
+        } else if (action.type === 'move_and_capture') {
+          if (action.moveTo) gs = moveUnit(gs, action.uid, action.moveTo.col, action.moveTo.row);
+          gs = captureTile(gs, action.uid);
+        } else if (action.type === 'move_and_attack') {
+          if (action.moveTo) gs = moveUnit(gs, action.uid, action.moveTo.col, action.moveTo.row);
+          const res = attackUnit(gs, action.uid, action.targetUid, () => 0.5);
+          gs = res ? res.nextState : waitUnit(gs, action.uid);
+        } else if (action.type === 'wait') {
+          gs = waitUnit(gs, action.uid);
+        }
       }
-    }
 
-    expect(gs.activeFaction).toBe('germany');
-    expect(gs.turn).toBe(2);
-    expect(guard).toBeLessThan(60);
-  });
+      expect(gs.activeFaction).toBe('germany');
+      expect(gs.turn).toBe(2);
+      expect(guard).toBeLessThan(80);
+    }
+  );
 });

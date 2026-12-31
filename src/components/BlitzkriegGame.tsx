@@ -6,7 +6,8 @@ import { sfx } from "@/audio/sfx";
 import { BattleModal, type AnimSpeed } from "@/components/BattleModal";
 import { ProductionModal } from "@/components/ProductionModal";
 import { ResultModal } from "@/components/ResultModal";
-import { SCENARIO_1 } from "@/data/scenario1";
+import { ScenarioSelectModal } from "@/components/ScenarioSelectModal";
+import { SCENARIO_1, SCENARIOS } from "@/data/scenarios";
 import { getTerrainSpec } from "@/data/terrains";
 import { getUnitSpec } from "@/data/units";
 import { forecastCombat, getAttackableTargets, getRankName } from "@/engine/combat";
@@ -27,7 +28,7 @@ import {
   waitUnit,
 } from "@/engine/gameState";
 import { computeReachableHexes, getTileAt, getUnitAt } from "@/engine/movement";
-import type { CombatResult, GameState, HexCoord, UnitInstance } from "@/engine/types";
+import type { CombatResult, GameState, HexCoord, ScenarioDef, UnitInstance } from "@/engine/types";
 import { isUnitVisibleTo } from "@/engine/visibility";
 import { MapCanvasRenderer } from "@/render/mapCanvas";
 import { getUnitSpriteDataUrl } from "@/render/sprites";
@@ -57,6 +58,8 @@ function sleep(ms: number): Promise<void> {
 }
 
 export function BlitzkriegGame() {
+  const [currentScenario, setCurrentScenario] = useState<ScenarioDef>(SCENARIO_1);
+  const [scenarioModalOpen, setScenarioModalOpen] = useState(false);
   const [state, setState] = useState<GameState>(() => createScenarioState(SCENARIO_1, false));
   const [selectedUnitUid, setSelectedUnitUid] = useState<string | null>(null);
   const [selectedFacility, setSelectedFacility] = useState<HexCoord | null>(null);
@@ -428,6 +431,22 @@ export function BlitzkriegGame() {
     hintText = `${getTerrainSpec(facilityTile.terrain).name}(${facilityTile.col},${facilityTile.row}) 選択中`;
   }
 
+  const loadScenario = useCallback((scenario: ScenarioDef) => {
+    const next = createScenarioState(scenario, stateRef.current.fogOfWar);
+    setCurrentScenario(scenario);
+    stateRef.current = next;
+    setState(next);
+    setSelectedUnitUid(null);
+    setSelectedFacility(null);
+    setHoveredHex(null);
+    hoveredHexRef.current = null;
+    setProduceModalOpen(false);
+    setScenarioModalOpen(false);
+    setAiBusy(false);
+    rendererRef.current?.fitToState(next);
+    sfx.turnStart();
+  }, []);
+
   return (
     <div id="app">
       <header className="topbar">
@@ -454,6 +473,17 @@ export function BlitzkriegGame() {
           </span>
         </div>
         <div className="topbar-right">
+          <button
+            type="button"
+            className="cmd-btn"
+            disabled={aiBusy}
+            onClick={() => {
+              setScenarioModalOpen(true);
+              sfx.cursor();
+            }}
+          >
+            作戦選択
+          </button>
           <button
             type="button"
             className={`cmd-btn ${state.fogOfWar ? "active" : ""}`}
@@ -839,20 +869,20 @@ export function BlitzkriegGame() {
         />
       ) : null}
 
+      {scenarioModalOpen ? (
+        <ScenarioSelectModal
+          scenarios={SCENARIOS}
+          currentScenarioId={currentScenario.id}
+          onSelect={(sc) => loadScenario(sc)}
+          onClose={() => setScenarioModalOpen(false)}
+        />
+      ) : null}
+
       {state.result !== "ongoing" ? (
         <ResultModal
           state={state}
-          onRestart={() => {
-            const next = createScenarioState(SCENARIO_1, stateRef.current.fogOfWar);
-            stateRef.current = next;
-            setState(next);
-            setSelectedUnitUid(null);
-            setSelectedFacility(null);
-            setProduceModalOpen(false);
-            setAiBusy(false);
-            rendererRef.current?.fitToState(next);
-            sfx.turnStart();
-          }}
+          onRestart={() => loadScenario(currentScenario)}
+          onSelectScenario={() => setScenarioModalOpen(true)}
         />
       ) : null}
     </div>

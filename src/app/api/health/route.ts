@@ -1,4 +1,4 @@
-import { SCENARIOS } from "@/data/scenario1";
+import { SCENARIOS } from "@/data/scenarios";
 import { TERRAINS } from "@/data/terrains";
 import { UNITS } from "@/data/units";
 

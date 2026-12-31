@@ -76,7 +76,7 @@ function assertHeaders(res, label) {
   assertHeaders(healthRes, "GET /api/health");
   const health = await healthRes.json();
   assert(health.status === "ok", "health.status !== ok");
-  assert(health.scenariosCount >= 1, "scenariosCount < 1");
+  assert(health.scenariosCount >= 4, `scenariosCount < 4 (${health.scenariosCount})`);
   assert(health.unitSpecsCount >= 10, "unitSpecsCount < 10");
 
   const homeRes = await fetch(`${baseUrl}/`);
@@ -88,12 +88,12 @@ function assertHeaders(res, label) {
   const listRes = await fetch(`${baseUrl}/api/scenarios`);
   assert(listRes.status === 200, "GET /api/scenarios failed");
   const list = await listRes.json();
-  assert(list.count >= 1, "scenarios list empty");
+  assert(list.count >= 4, `scenarios list < 4 (${list.count})`);
 
-  const detailRes = await fetch(`${baseUrl}/api/scenarios?id=poland_1939`);
-  assert(detailRes.status === 200, "GET /api/scenarios?id=poland_1939 failed");
+  const detailRes = await fetch(`${baseUrl}/api/scenarios?id=low_countries_1940`);
+  assert(detailRes.status === 200, "GET /api/scenarios?id=low_countries_1940 failed");
   const detail = await detailRes.json();
-  assert(detail.scenario?.id === "poland_1939", "scenario id mismatch");
+  assert(detail.scenario?.id === "low_countries_1940", "scenario id mismatch");
 
   const badRes = await fetch(`${baseUrl}/api/scenarios?id=${encodeURIComponent("../evil!")}`);
   assert(badRes.status === 400, `expected 400, got ${badRes.status}`);

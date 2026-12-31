@@ -15,22 +15,27 @@ describe('API route handlers', () => {
     };
     expect(body.status).toBe('ok');
     expect(body.app).toBe('blitzkrieg-pstack-slg');
-    expect(body.scenariosCount).toBe(1);
+    expect(body.scenariosCount).toBe(4);
     expect(body.unitSpecsCount).toBe(16);
     expect(body.terrainsCount).toBe(10);
   });
 
-  it('GET /api/scenarios lists scenarios and returns detail by valid id', async () => {
+  it('GET /api/scenarios lists all 4 scenarios and returns detail by valid id', async () => {
     const listRes = getScenarios(new Request('http://localhost/api/scenarios'));
     expect(listRes.status).toBe(200);
     const listBody = (await listRes.json()) as { count: number; scenarios: Array<{ id: string }> };
-    expect(listBody.count).toBe(1);
-    expect(listBody.scenarios[0]?.id).toBe('poland_1939');
+    expect(listBody.count).toBe(4);
+    expect(listBody.scenarios.map((s) => s.id)).toEqual([
+      'poland_1939',
+      'low_countries_1940',
+      'ardennes_1940',
+      'dunkirk_1940',
+    ]);
 
-    const detailRes = getScenarios(new Request('http://localhost/api/scenarios?id=poland_1939'));
+    const detailRes = getScenarios(new Request('http://localhost/api/scenarios?id=low_countries_1940'));
     expect(detailRes.status).toBe(200);
     const detailBody = (await detailRes.json()) as { scenario: { id: string } };
-    expect(detailBody.scenario.id).toBe('poland_1939');
+    expect(detailBody.scenario.id).toBe('low_countries_1940');
   });
 
   it('GET /api/scenarios returns 400 on invalid id and 404 on unknown id', async () => {
