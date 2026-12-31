@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { SCENARIOS } from '@/data/scenario1';
+import { SCENARIOS } from '@/data/scenarios';
 import { TERRAINS } from '@/data/terrains';
 import { UNITS } from '@/data/units';
 import { TILE_CHAR_MAP } from '@/engine/gameState';
