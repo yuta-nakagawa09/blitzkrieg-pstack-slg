@@ -43,4 +43,17 @@ describe('validateGameData structural invariants', () => {
     };
     expect(() => validateGameData(TERRAINS, UNITS, [bad])).toThrow(/impassable terrain/);
   });
+
+  it('rejects long-range units (maxRange > 1) that allow moving and firing', () => {
+    const badUnits = {
+      ...UNITS,
+      ger_art: {
+        ...UNITS['ger_art']!,
+        canMoveAndFire: true,
+      },
+    };
+    expect(() => validateGameData(TERRAINS, badUnits, [SCENARIO_1])).toThrow(
+      /long-range units \(maxRange > 1\) must have canMoveAndFire: false/
+    );
+  });
 });

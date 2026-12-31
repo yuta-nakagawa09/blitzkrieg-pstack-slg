@@ -12,6 +12,8 @@ export interface MapViewState {
   reachable: Map<string, ReachableNode>;
   attackableUids: Set<string>;
   selectedFacility: HexCoord | null;
+  capturableReachableKeys: Set<string>;
+  canCaptureSelectedTile: boolean;
   pulseTime: number;
 }
 
@@ -104,8 +106,8 @@ export class MapCanvasRenderer {
 
   private drawFactionFlag(cx: number, cy: number, owner: Faction | null, r: number): void {
     const ctx = this.ctx;
-    const flagColor = owner === 'germany' ? '#3d4a54' : owner === 'allies' ? '#586d38' : '#7b7869';
-    const emblem = owner === 'germany' ? '#e8edf2' : owner === 'allies' ? '#f3ecd8' : '#d2c9b0';
+    const flagColor = owner === 'germany' ? '#2260a8' : owner === 'allies' ? '#c4322b' : '#8b8573';
+    const emblem = owner === 'germany' ? '#ffffff' : owner === 'allies' ? '#fff7eb' : '#d2c9b0';
     ctx.strokeStyle = '#181a18';
     ctx.lineWidth = 1.5;
     ctx.beginPath();
@@ -310,7 +312,7 @@ export class MapCanvasRenderer {
         break;
       }
       case 'hq': {
-        ctx.fillStyle = tile.owner === 'germany' ? '#4a5560' : '#58683e';
+        ctx.fillStyle = tile.owner === 'germany' ? '#295280' : '#8c2f29';
         ctx.fillRect(cx - r * 0.44, cy - r * 0.08, r * 0.88, r * 0.42);
         ctx.strokeStyle = '#181a18';
         ctx.lineWidth = 1.5;
@@ -357,11 +359,18 @@ export class MapCanvasRenderer {
       case 'airport':
         return '#6d7a69';
       case 'hq':
-        return tile.owner === 'germany' ? '#6d7782' : '#738258';
+        return tile.owner === 'germany' ? '#4d6d8f' : '#8f4f4b';
     }
   }
 
-  private drawUnit(unit: UnitInstance, cx: number, cy: number, r: number, isSelected: boolean): void {
+  private drawUnit(
+    unit: UnitInstance,
+    cx: number,
+    cy: number,
+    r: number,
+    isSelected: boolean,
+    showActedState: boolean
+  ): void {
     const ctx = this.ctx;
     const spec = getUnitSpec(unit.specId);
     const scale = r >= 26 ? 2 : 1;
@@ -369,14 +378,20 @@ export class MapCanvasRenderer {
     const drawSize = Math.round(r * 1.18);
 
     ctx.save();
-    if (unit.hasActed) {
-      ctx.globalAlpha = 0.56;
+    if (showActedState) {
+      ctx.globalAlpha = 0.62;
     }
 
-    ctx.fillStyle = 'rgba(0,0,0,0.34)';
+    ctx.fillStyle =
+      unit.faction === 'germany'
+        ? 'rgba(45, 116, 196, 0.42)'
+        : 'rgba(204, 59, 52, 0.42)';
+    ctx.strokeStyle = 'rgba(0, 0, 0, 0.55)';
+    ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.ellipse(cx, cy + r * 0.28, r * 0.44, r * 0.16, 0, 0, Math.PI * 2);
     ctx.fill();
+    ctx.stroke();
 
     const liftY = spec.domain === 'air' ? -r * 0.12 : 0;
 
@@ -415,13 +430,38 @@ export class MapCanvasRenderer {
       ctx.stroke();
     }
 
+    // Bottom-left "E" (End) badge for acted units
+    if (showActedState) {
+      const ew = r >= 30 ? 15 : 13;
+      const eh = r >= 30 ? 14 : 12;
+      const ex = cx - r * 0.14 - ew;
+      const ey = cy + r * 0.14;
+      ctx.fillStyle = unit.faction === 'germany' ? '#102033' : '#381414';
+      ctx.fillRect(ex, ey, ew, eh);
+      ctx.strokeStyle = unit.faction === 'germany' ? '#ffd166' : '#ffad99';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(ex, ey, ew, eh);
+      ctx.fillStyle = unit.faction === 'germany' ? '#ffd166' : '#ffad99';
+      ctx.font = `bold ${r >= 30 ? 10 : 9}px monospace`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('E', ex + ew / 2, ey + eh / 2 + 0.5);
+    }
+
     const plateW = r >= 30 ? 20 : 16;
     const plateH = r >= 30 ? 14 : 12;
     const px = cx + r * 0.14;
     const py = cy + r * 0.14;
-    ctx.fillStyle = unit.faction === 'germany' ? '#1f2830' : '#2a331d';
+    ctx.fillStyle = unit.faction === 'germany' ? '#123257' : '#5c1614';
     ctx.fillRect(px, py, plateW, plateH);
-    ctx.strokeStyle = unit.hasActed ? '#7b807e' : '#e7dcc0';
+    ctx.strokeStyle =
+      unit.faction === 'germany'
+        ? showActedState
+          ? '#597a99'
+          : '#7bc0ff'
+        : showActedState
+        ? '#8f5754'
+        : '#ff948d';
     ctx.lineWidth = 1;
     ctx.strokeRect(px, py, plateW, plateH);
     ctx.fillStyle = unit.hp <= 3 ? '#ff6b6b' : '#fff8e7';
@@ -458,13 +498,34 @@ export class MapCanvasRenderer {
 
     const pulse = 0.5 + 0.5 * Math.sin(view.pulseTime * 0.006);
     for (const node of view.reachable.values()) {
+      const key = hexKey(node.col, node.row);
       const { x, y } = hexToPixel(node.col, node.row, r, this.originX, this.originY);
       this.traceHex(x, y, r - 2);
-      ctx.fillStyle = `rgba(56, 189, 248, ${0.22 + pulse * 0.08})`;
+      const isCapTarget = view.capturableReachableKeys.has(key);
+      ctx.fillStyle = isCapTarget
+        ? `rgba(242, 193, 78, ${0.22 + pulse * 0.14})`
+        : `rgba(56, 189, 248, ${0.22 + pulse * 0.08})`;
       ctx.fill();
-      ctx.strokeStyle = 'rgba(125, 211, 252, 0.85)';
-      ctx.lineWidth = 1.6;
+      ctx.strokeStyle = isCapTarget ? 'rgba(242, 193, 78, 0.95)' : 'rgba(125, 211, 252, 0.85)';
+      ctx.lineWidth = isCapTarget ? 2.2 : 1.6;
       ctx.stroke();
+
+      if (isCapTarget) {
+        const bw = r >= 30 ? 38 : 34;
+        const bh = 13;
+        const bx = x - bw / 2;
+        const by = y - r * 0.58;
+        ctx.fillStyle = '#1c180f';
+        ctx.fillRect(bx, by, bw, bh);
+        ctx.strokeStyle = '#f2c14e';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(bx, by, bw, bh);
+        ctx.fillStyle = '#ffd166';
+        ctx.font = 'bold 9px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('占領可', x, by + bh / 2 + 0.5);
+      }
     }
 
     if (view.selectedFacility) {
@@ -522,7 +583,36 @@ export class MapCanvasRenderer {
         continue;
       }
       const { x, y } = hexToPixel(unit.col, unit.row, r, this.originX, this.originY);
-      this.drawUnit(unit, x, y, r, unit.uid === view.selectedUnitUid);
+      this.drawUnit(
+        unit,
+        x,
+        y,
+        r,
+        unit.uid === view.selectedUnitUid,
+        unit.hasActed && unit.faction === state.activeFaction
+      );
+
+      if (view.canCaptureSelectedTile && unit.uid === view.selectedUnitUid) {
+        this.traceHex(x, y, r - 2);
+        ctx.strokeStyle = `rgba(255, 209, 102, ${0.65 + pulse * 0.35})`;
+        ctx.lineWidth = 3;
+        ctx.stroke();
+
+        const bw = 38;
+        const bh = 14;
+        const bx = x - bw / 2;
+        const by = y - r * 0.72;
+        ctx.fillStyle = '#7d5b22';
+        ctx.fillRect(bx, by, bw, bh);
+        ctx.strokeStyle = '#ffd166';
+        ctx.lineWidth = 1.2;
+        ctx.strokeRect(bx, by, bw, bh);
+        ctx.fillStyle = '#fff8dc';
+        ctx.font = 'bold 10px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('占領!', x, by + bh / 2 + 0.5);
+      }
 
       if (view.attackableUids.has(unit.uid)) {
         this.traceHex(x, y, r - 2.5);

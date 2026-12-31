@@ -98,6 +98,10 @@ export const unitSpecSchema = z
       u.evolveTo === undefined ||
       (u.evolveXp !== undefined && u.evolveCost !== undefined),
     { message: 'evolveTo requires both evolveXp and evolveCost' }
+  )
+  .refine(
+    (u) => !u.weapons.some((w) => w.maxRange > 1) || !u.canMoveAndFire,
+    { message: 'long-range units (maxRange > 1) must have canMoveAndFire: false' }
   );
 
 export const scenarioDefSchema = z.object({

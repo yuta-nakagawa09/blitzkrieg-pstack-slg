@@ -91,6 +91,7 @@ export interface MoveUndoSnapshot {
   fromRow: number;
   prevFuel: number;
   prevHasMoved: boolean;
+  prevHasActed: boolean;
 }
 
 export interface CombatForecast {
