@@ -6,7 +6,7 @@ export interface HelpModalProps {
 
 export function HelpModal({ onClose }: HelpModalProps) {
   return (
-    <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="操作ガイド">
+    <div className="modal-backdrop modal-top" role="dialog" aria-modal="true" aria-label="操作ガイド">
       <div className="modal-box panel-box help-modal-box">
         <div className="modal-head">
           <h2>作戦マニュアル — 操作ガイド</h2>

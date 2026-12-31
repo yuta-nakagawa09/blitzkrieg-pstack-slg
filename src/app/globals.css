@@ -511,6 +511,10 @@ body {
   padding: 12px;
 }
 
+.modal-backdrop.modal-top {
+  z-index: 60;
+}
+
 .modal-box {
   width: 100%;
   max-width: 560px;
