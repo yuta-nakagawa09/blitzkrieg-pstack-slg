@@ -8,8 +8,8 @@
   --text-muted: #aba48d;
   --amber: #f2c14e;
   --amber-dim: #9e7e34;
-  --ger-blue: #4a6375;
-  --all-olive: #637542;
+  --ger-blue: #2361a8;
+  --all-red: #b5322b;
   --danger: #e05a4f;
   --cyan: #58b8e0;
   --success: #79b86c;
@@ -161,8 +161,31 @@ body {
 }
 
 .faction-pill.allies {
-  background: var(--all-olive);
-  color: #f4f2df;
+  background: var(--all-red);
+  color: #fff2ef;
+}
+
+.faction-tag {
+  padding: 1px 6px;
+  font-size: 10px;
+  font-weight: 800;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+}
+
+.faction-tag.germany {
+  background: var(--ger-blue);
+  color: #eef5fa;
+}
+
+.faction-tag.allies {
+  background: var(--all-red);
+  color: #fff2ef;
+}
+
+.hovered-unit-card {
+  background: #252b2d;
+  border-top-color: #82a4bd;
+  border-left-color: #82a4bd;
 }
 
 .workspace {
@@ -572,11 +595,11 @@ body {
 }
 
 .badge-ger {
-  color: #9ec4e0;
+  color: #7ec4ff;
 }
 
 .badge-all {
-  color: #b7d288;
+  color: #ff8e85;
 }
 
 .battle-vs {

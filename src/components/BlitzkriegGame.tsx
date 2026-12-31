@@ -7,10 +7,11 @@ import { BattleModal, type AnimSpeed } from "@/components/BattleModal";
 import { HelpModal } from "@/components/HelpModal";
 import { ProductionModal } from "@/components/ProductionModal";
 import { ResultModal } from "@/components/ResultModal";
+import { UnitInfoCard } from "@/components/UnitInfoCard";
 import { SCENARIO_1 } from "@/data/scenario1";
 import { getTerrainSpec } from "@/data/terrains";
 import { getUnitSpec } from "@/data/units";
-import { forecastCombat, getAttackableTargets, getRankName } from "@/engine/combat";
+import { forecastCombat, getAttackableTargets } from "@/engine/combat";
 import {
   attackUnit,
   canEvolveUnit,
@@ -33,7 +34,6 @@ import { computeReachableHexes, getTileAt, getUnitAt } from "@/engine/movement";
 import type { CombatResult, GameState, HexCoord, UnitInstance } from "@/engine/types";
 import { isUnitVisibleTo } from "@/engine/visibility";
 import { MapCanvasRenderer } from "@/render/mapCanvas";
-import { getUnitSpriteDataUrl } from "@/render/sprites";
 
 function weatherLabel(w: GameState["weather"]): string {
   if (w === "clear") return "晴天";
@@ -394,7 +394,46 @@ export function BlitzkriegGame() {
     [aiBusy, playCutscene]
   );
 
+  const handleCancelOrUndo = useCallback(() => {
+    if (aiBusy) return;
+    const cur = stateRef.current;
+    if (cur.undoMove && cur.activeFaction === "germany") {
+      const uid = cur.undoMove.uid;
+      const next = undoLastMove(cur);
+      stateRef.current = next;
+      setState(next);
+      setSelectedUnitUid(uid);
+      setSelectedFacility(null);
+      sfx.cursor();
+      return;
+    }
+    if (selectedUnitUid !== null || selectedFacility !== null || produceModalOpen) {
+      setSelectedUnitUid(null);
+      setSelectedFacility(null);
+      setProduceModalOpen(false);
+      sfx.cursor();
+    }
+  }, [aiBusy, produceModalOpen, selectedFacility, selectedUnitUid]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (helpModalOpen) {
+        setHelpModalOpen(false);
+        return;
+      }
+      if (produceModalOpen) {
+        setProduceModalOpen(false);
+        return;
+      }
+      handleCancelOrUndo();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [handleCancelOrUndo, helpModalOpen, produceModalOpen]);
+
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (e.button !== 0) return;
     pointerDownRef.current = true;
     dragMovedRef.current = false;
     lastPointerRef.current = { x: e.clientX, y: e.clientY };
@@ -422,6 +461,7 @@ export function BlitzkriegGame() {
   };
 
   const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (e.button !== 0) return;
     if (!pointerDownRef.current) return;
     pointerDownRef.current = false;
     const renderer = rendererRef.current;
@@ -441,8 +481,7 @@ export function BlitzkriegGame() {
 
   const inspectCoord = hoveredHex ?? selectedFacility ?? (selectedUnit ? { col: selectedUnit.col, row: selectedUnit.row } : null);
   const inspectTile = inspectCoord ? getTileAt(state, inspectCoord.col, inspectCoord.row) : undefined;
-  const displayUnit = forecast && hoveredUnit ? hoveredUnit : selectedUnit ?? hoveredUnit;
-  const displayTitle = forecast ? "攻撃対象" : selectedUnit ? "選択部隊" : "部隊情報";
+  const showHoveredCard = hoveredUnit !== null && hoveredUnit.uid !== selectedUnit?.uid;
 
   const facilityTile = selectedFacility ? getTileAt(state, selectedFacility.col, selectedFacility.row) : undefined;
   const canProduceHere =
@@ -455,7 +494,11 @@ export function BlitzkriegGame() {
 
   let hintText = "歩兵を中立/敵拠点へ移動して占領 / 行動終了した部隊には左下に E マーク表示";
   if (capturePreview && selectedUnit) {
-    hintText = `この${capturePreview.terrainName}は占領できます！「占領」ボタンを押してください（占領度0で制圧）`;
+    hintText = canUndo
+      ? `この${capturePreview.terrainName}は占領できます！「占領」を押す（右クリック / Esc で移動取消）`
+      : `この${capturePreview.terrainName}は占領できます！「占領」ボタンを押してください（占領度0で制圧）`;
+  } else if (canUndo) {
+    hintText = "移動後: 右クリック / Esc で移動取消（攻撃・占領・待機で確定）";
   } else if (selectedUnit && selectedUnit.faction === "germany" && !selectedUnit.hasActed && !aiBusy) {
     hintText = getUnitSpec(selectedUnit.specId).canCapture
       ? "青マス:移動 / 黃枠「占領可」:拠点へ移動して占領 / 赤枠:攻撃"
@@ -550,12 +593,10 @@ export function BlitzkriegGame() {
             type="button"
             className="cmd-btn"
             disabled={!canUndo}
+            title="右クリック / Esc でも移動取消できます"
             onClick={() => {
-              if (aiBusy || !state.undoMove) return;
-              const uid = state.undoMove.uid;
-              setState((prev) => undoLastMove(prev));
-              setSelectedUnitUid(uid);
-              sfx.cursor();
+              if (!canUndo) return;
+              handleCancelOrUndo();
             }}
           >
             移動取消
@@ -594,6 +635,10 @@ export function BlitzkriegGame() {
               onPointerUp={handlePointerUp}
               onPointerLeave={() => {
                 pointerDownRef.current = false;
+              }}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                handleCancelOrUndo();
               }}
             />
             <div className="map-overlay-tools">
@@ -812,101 +857,32 @@ export function BlitzkriegGame() {
             );
           })() : null}
 
-          <div className="card panel-box">
-            <div className="card-title">
-              <span>{displayTitle}</span>
-              {displayUnit ? (
-                <span>{displayUnit.faction === "germany" ? "ドイツ軍" : "連合軍"}</span>
-              ) : null}
+          {showHoveredCard && hoveredUnit ? (
+            <UnitInfoCard
+              state={state}
+              unit={hoveredUnit}
+              title={forecast ? "攻撃対象（カーソル先）" : "カーソル先の部隊"}
+              variant="hovered"
+            />
+          ) : null}
+
+          {selectedUnit ? (
+            <UnitInfoCard
+              state={state}
+              unit={selectedUnit}
+              title="選択部隊"
+              variant="selected"
+            />
+          ) : null}
+
+          {!selectedUnit && !hoveredUnit ? (
+            <div className="card panel-box">
+              <div className="card-title">
+                <span>部隊情報</span>
+              </div>
+              <div className="unit-sub">ユニットを選択するか、カーソルを重ねると部隊情報が表示されます。</div>
             </div>
-            {displayUnit ? (() => {
-              const spec = getUnitSpec(displayUnit.specId);
-              const spriteUrl = getUnitSpriteDataUrl(spec.id, displayUnit.faction);
-              const hpPct = Math.round((displayUnit.hp / 10) * 100);
-              const fuelPct = Math.round((displayUnit.fuel / spec.maxFuel) * 100);
-              const xpPct = Math.min(100, Math.round(((displayUnit.xp % 100) / 100) * 100));
-              const evolveTarget = spec.evolveTo ? getUnitSpec(spec.evolveTo) : null;
-              return (
-                <>
-                  <div className="unit-header">
-                    <div className="unit-thumb">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      {spriteUrl ? <img src={spriteUrl} alt={spec.shortName} /> : null}
-                    </div>
-                    <div className="unit-meta">
-                      <div className="unit-name">{spec.name}</div>
-                      <div className="unit-sub">
-                        移動 {spec.movePoints} / 索敵 {spec.vision} / {getRankName(displayUnit.xp)} (XP:{displayUnit.xp})
-                      </div>
-                    </div>
-                  </div>
-                  <div className="unit-status-row">
-                    {displayUnit.faction === "germany" ? (
-                      <span className={`unit-status-pill ${displayUnit.hasActed ? "acted" : "ready"}`}>
-                        {displayUnit.hasActed ? "行動済 (E)" : "行動可能"}
-                      </span>
-                    ) : null}
-                    {spec.canCapture ? (
-                      <span className="capture-capable-tag">拠点占領可</span>
-                    ) : null}
-                  </div>
-                  <div className="bar-row">
-                    <span className="bar-lbl">戦力</span>
-                    <div className="bar-track">
-                      <div
-                        className={`bar-fill hp ${displayUnit.hp <= 3 ? "low" : ""}`}
-                        style={{ width: `${hpPct}%` }}
-                      />
-                    </div>
-                    <span>{displayUnit.hp}/10</span>
-                  </div>
-                  <div className="bar-row">
-                    <span className="bar-lbl">燃料</span>
-                    <div className="bar-track">
-                      <div className="bar-fill fuel" style={{ width: `${fuelPct}%` }} />
-                    </div>
-                    <span>
-                      {displayUnit.fuel}/{spec.maxFuel}
-                    </span>
-                  </div>
-                  <div className="bar-row">
-                    <span className="bar-lbl">経験</span>
-                    <div className="bar-track">
-                      <div className="bar-fill xp" style={{ width: `${xpPct}%` }} />
-                    </div>
-                    <span>{displayUnit.xp}</span>
-                  </div>
-                  <div className="weapon-table">
-                    {spec.weapons.length > 0 ? (
-                      spec.weapons.map((w, idx) => (
-                        <div key={w.id}>
-                          <div className="weapon-item">
-                            <strong>{w.name}</strong>
-                            <span>
-                              射程{w.minRange}-{w.maxRange} / 弾{displayUnit.ammo[idx] ?? 0}/{w.maxAmmo}
-                            </span>
-                          </div>
-                          <div className="weapon-powers">
-                            歩:{w.power.soft} 戦:{w.power.armor} 空:{w.power.air}
-                          </div>
-                        </div>
-                      ))
-                    ) : (
-                      <div className="unit-sub">非武装（隣接陸軍に補給可能）</div>
-                    )}
-                  </div>
-                  {evolveTarget && spec.evolveXp !== undefined && spec.evolveCost !== undefined ? (
-                    <div className="evolve-note">
-                      進化先: <strong>{evolveTarget.shortName}</strong>（XP {spec.evolveXp} / 資金 {spec.evolveCost} / 工場）
-                      {canEvolveUnit(state, displayUnit) ? <b> → 進化可能！</b> : null}
-                    </div>
-                  ) : null}
-                </>
-              );
-            })() : (
-              <div className="unit-sub">ユニットを選択するか、敵にカーソルを合わせてください。</div>
-            )}
-          </div>
+          ) : null}
 
           <div className="card panel-box">
             <div className="card-title">

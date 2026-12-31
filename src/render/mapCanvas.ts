@@ -106,8 +106,8 @@ export class MapCanvasRenderer {
 
   private drawFactionFlag(cx: number, cy: number, owner: Faction | null, r: number): void {
     const ctx = this.ctx;
-    const flagColor = owner === 'germany' ? '#3d4a54' : owner === 'allies' ? '#586d38' : '#7b7869';
-    const emblem = owner === 'germany' ? '#e8edf2' : owner === 'allies' ? '#f3ecd8' : '#d2c9b0';
+    const flagColor = owner === 'germany' ? '#2260a8' : owner === 'allies' ? '#c4322b' : '#8b8573';
+    const emblem = owner === 'germany' ? '#ffffff' : owner === 'allies' ? '#fff7eb' : '#d2c9b0';
     ctx.strokeStyle = '#181a18';
     ctx.lineWidth = 1.5;
     ctx.beginPath();
@@ -312,7 +312,7 @@ export class MapCanvasRenderer {
         break;
       }
       case 'hq': {
-        ctx.fillStyle = tile.owner === 'germany' ? '#4a5560' : '#58683e';
+        ctx.fillStyle = tile.owner === 'germany' ? '#295280' : '#8c2f29';
         ctx.fillRect(cx - r * 0.44, cy - r * 0.08, r * 0.88, r * 0.42);
         ctx.strokeStyle = '#181a18';
         ctx.lineWidth = 1.5;
@@ -359,7 +359,7 @@ export class MapCanvasRenderer {
       case 'airport':
         return '#6d7a69';
       case 'hq':
-        return tile.owner === 'germany' ? '#6d7782' : '#738258';
+        return tile.owner === 'germany' ? '#4d6d8f' : '#8f4f4b';
     }
   }
 
@@ -375,10 +375,16 @@ export class MapCanvasRenderer {
       ctx.globalAlpha = 0.62;
     }
 
-    ctx.fillStyle = 'rgba(0,0,0,0.34)';
+    ctx.fillStyle =
+      unit.faction === 'germany'
+        ? 'rgba(45, 116, 196, 0.42)'
+        : 'rgba(204, 59, 52, 0.42)';
+    ctx.strokeStyle = 'rgba(0, 0, 0, 0.55)';
+    ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.ellipse(cx, cy + r * 0.28, r * 0.44, r * 0.16, 0, 0, Math.PI * 2);
     ctx.fill();
+    ctx.stroke();
 
     const liftY = spec.domain === 'air' ? -r * 0.12 : 0;
 
@@ -423,12 +429,12 @@ export class MapCanvasRenderer {
       const eh = r >= 30 ? 14 : 12;
       const ex = cx - r * 0.14 - ew;
       const ey = cy + r * 0.14;
-      ctx.fillStyle = '#181c1a';
+      ctx.fillStyle = unit.faction === 'germany' ? '#102033' : '#381414';
       ctx.fillRect(ex, ey, ew, eh);
-      ctx.strokeStyle = unit.faction === 'germany' ? '#d9a441' : '#8d9986';
+      ctx.strokeStyle = unit.faction === 'germany' ? '#ffd166' : '#ffad99';
       ctx.lineWidth = 1.5;
       ctx.strokeRect(ex, ey, ew, eh);
-      ctx.fillStyle = unit.faction === 'germany' ? '#ffd166' : '#d6dccf';
+      ctx.fillStyle = unit.faction === 'germany' ? '#ffd166' : '#ffad99';
       ctx.font = `bold ${r >= 30 ? 10 : 9}px monospace`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
@@ -439,9 +445,16 @@ export class MapCanvasRenderer {
     const plateH = r >= 30 ? 14 : 12;
     const px = cx + r * 0.14;
     const py = cy + r * 0.14;
-    ctx.fillStyle = unit.faction === 'germany' ? '#1f2830' : '#2a331d';
+    ctx.fillStyle = unit.faction === 'germany' ? '#123257' : '#5c1614';
     ctx.fillRect(px, py, plateW, plateH);
-    ctx.strokeStyle = unit.hasActed ? '#7b807e' : '#e7dcc0';
+    ctx.strokeStyle =
+      unit.faction === 'germany'
+        ? unit.hasActed
+          ? '#597a99'
+          : '#7bc0ff'
+        : unit.hasActed
+        ? '#8f5754'
+        : '#ff948d';
     ctx.lineWidth = 1;
     ctx.strokeRect(px, py, plateW, plateH);
     ctx.fillStyle = unit.hp <= 3 ? '#ff6b6b' : '#fff8e7';

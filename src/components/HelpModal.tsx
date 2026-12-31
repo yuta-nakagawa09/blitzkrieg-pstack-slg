@@ -74,7 +74,7 @@ export function HelpModal({ onClose }: HelpModalProps) {
                 <strong>間接砲兵（榴弾砲）</strong>：移動せずに射程 <code>2〜3</code> から砲撃でき、敵からの反撃を受けません（移動後の射撃は不可）。
               </li>
               <li>
-                <strong>移動取消</strong>：行動を確定する前（攻撃・占領・待機前）であれば、上部「移動取消」で1つ前の位置へ戻せます。
+                <strong>移動取消・選択解除</strong>：<strong>右クリック</strong>（または <code>Esc</code> キー／上部「移動取消」）で移動前の位置へ戻せます。未移動時の右クリックは選択解除になります。
               </li>
             </ul>
           </section>
