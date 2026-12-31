@@ -24,7 +24,7 @@ export const SCENARIO_ARDENNES: ScenarioDef = {
     //0123456789012345
     '..mffmf..w..ff..', // row 0
     '.ffmfff..w.f..f.', // row 1
-    'A..frrf..w...f.A', // row 2
+    'A..frrfA.w...f.A', // row 2
     '.rFrrfrr.b.rrrF.', // row 3
     '.r..fff..w..c.r.', // row 4
     '.H..fmc.fw....r.', // row 5
@@ -32,7 +32,7 @@ export const SCENARIO_ARDENNES: ScenarioDef = {
     '.r..fff..w..f.r.', // row 7
     '.rF.frrrrb.rrrF.', // row 8
     '..f.fmf..w..c.f.', // row 9
-    '...ffmf..w..ff..', // row 10
+    'A..ffmf..w.Aff.A', // row 10
     '....mm...w......', // row 11
   ],
   owners: [
@@ -41,12 +41,14 @@ export const SCENARIO_ARDENNES: ScenarioDef = {
     { col: 2, row: 3, owner: 'germany' },
     { col: 2, row: 8, owner: 'germany' },
     { col: 0, row: 2, owner: 'germany' },
+    { col: 0, row: 10, owner: 'germany' },
     { col: 6, row: 5, owner: 'germany' },
     // Allies (East)
     { col: 14, row: 6, owner: 'allies' },
     { col: 14, row: 3, owner: 'allies' },
     { col: 14, row: 8, owner: 'allies' },
     { col: 15, row: 2, owner: 'allies' },
+    { col: 15, row: 10, owner: 'allies' },
     { col: 12, row: 4, owner: 'allies' },
     { col: 12, row: 9, owner: 'allies' },
   ],

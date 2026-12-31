@@ -2,7 +2,14 @@ import { getTerrainSpec } from '@/data/terrains';
 import { getUnitSpec } from '@/data/units';
 import { canUnitFireAfterMove, getAttackableTargets, resolveCombat } from '@/engine/combat';
 import { getNeighbors, hexKey } from '@/engine/hex';
-import { computeReachableHexes, getTileAt, getUnitAt } from '@/engine/movement';
+import {
+  computeMergeableTargets,
+  computeReachableHexes,
+  getTileAt,
+  getUnitAt,
+  MAX_UNIT_HP,
+} from '@/engine/movement';
+export { MAX_UNIT_HP };
 import type {
   CombatResult,
   Faction,
@@ -142,7 +149,142 @@ export function hasPostMoveActions(state: GameState, unit: UnitInstance): boolea
   if (canCaptureTile(state, unit)) return true;
   if (getResuppliableNeighbors(state, unit).length > 0) return true;
   if (canEvolveUnit(state, unit)) return true;
+  if (computeMergeableTargets(state, { ...unit, hasMoved: true }).size > 0) return true;
   return false;
+}
+
+export interface MergePreview {
+  unitName: string;
+  targetBeforeHp: number;
+  targetAfterHp: number;
+  transferHp: number;
+  remainingSourceHp: number;
+  willAbsorbSource: boolean;
+}
+
+export function getMergePreview(
+  state: GameState,
+  source: UnitInstance,
+  target: UnitInstance
+): MergePreview | null {
+  if (
+    state.result !== 'ongoing' ||
+    source.uid === target.uid ||
+    source.faction !== state.activeFaction ||
+    target.faction !== state.activeFaction ||
+    source.hasActed ||
+    source.specId !== target.specId ||
+    target.hp >= MAX_UNIT_HP
+  ) {
+    return null;
+  }
+  const mergeMap = computeMergeableTargets(state, source);
+  if (!mergeMap.has(target.uid)) return null;
+
+  const transferHp = Math.min(source.hp, MAX_UNIT_HP - target.hp);
+  if (transferHp <= 0) return null;
+  const targetAfterHp = target.hp + transferHp;
+  const remainingSourceHp = source.hp - transferHp;
+
+  return {
+    unitName: getUnitSpec(source.specId).name,
+    targetBeforeHp: target.hp,
+    targetAfterHp,
+    transferHp,
+    remainingSourceHp,
+    willAbsorbSource: remainingSourceHp === 0,
+  };
+}
+
+export function mergeUnits(
+  state: GameState,
+  sourceUid: string,
+  targetUid: string
+): GameState {
+  if (state.result !== 'ongoing') return state;
+  const source = state.units.find((u) => u.uid === sourceUid);
+  const target = state.units.find((u) => u.uid === targetUid);
+  if (!source || !target || source.uid === target.uid) return state;
+  if (source.faction !== state.activeFaction || target.faction !== state.activeFaction) return state;
+  if (source.hasActed || source.specId !== target.specId || target.hp >= MAX_UNIT_HP) return state;
+
+  const mergeMap = computeMergeableTargets(state, source);
+  const node = mergeMap.get(targetUid);
+  if (!node) return state;
+
+  const spec = getUnitSpec(source.specId);
+  const transfer = Math.min(source.hp, MAX_UNIT_HP - target.hp);
+  if (transfer <= 0) return state;
+
+  const newTargetHp = target.hp + transfer;
+  const remainingHp = source.hp - transfer;
+  const moveFuelCost = source.hasMoved ? 0 : Math.ceil(node.cost);
+  const effectiveSourceFuel = Math.max(0, source.fuel - moveFuelCost);
+  const mergedFuel = Math.min(
+    spec.maxFuel,
+    Math.ceil((target.fuel * target.hp + effectiveSourceFuel * transfer) / newTargetHp)
+  );
+  const mergedAmmo = spec.weapons.map((w, i) =>
+    Math.min(
+      w.maxAmmo,
+      Math.ceil(((target.ammo[i] ?? 0) * target.hp + (source.ammo[i] ?? 0) * transfer) / newTargetHp)
+    )
+  );
+  const mergedXp = Math.round((target.xp * target.hp + source.xp * transfer) / newTargetHp);
+
+  const nextUnits: UnitInstance[] = [];
+  for (const u of state.units) {
+    if (u.uid === targetUid) {
+      nextUnits.push({
+        ...u,
+        hp: newTargetHp,
+        fuel: mergedFuel,
+        ammo: mergedAmmo,
+        xp: mergedXp,
+      });
+    } else if (u.uid === sourceUid) {
+      if (remainingHp > 0) {
+        nextUnits.push({
+          ...u,
+          hp: remainingHp,
+          hasMoved: true,
+          hasActed: true,
+        });
+      }
+    } else if (u.faction === state.activeFaction && u.hasMoved && !u.hasActed) {
+      nextUnits.push({ ...u, hasActed: true });
+    } else {
+      nextUnits.push(u);
+    }
+  }
+
+  const nextTiles =
+    remainingHp === 0
+      ? state.tiles.map((t) => {
+          if (
+            t.col === source.col &&
+            t.row === source.row &&
+            t.maxCapture > 0 &&
+            t.captureProgress < t.maxCapture
+          ) {
+            return { ...t, captureProgress: t.maxCapture };
+          }
+          return t;
+        })
+      : state.tiles;
+
+  const logText =
+    remainingHp === 0
+      ? `${spec.shortName}が合流（戦力 ${target.hp}→${newTargetHp}）`
+      : `${spec.shortName}が合流（戦力 ${target.hp}→${newTargetHp} / 合流前部隊 残存戦力${remainingHp}）`;
+
+  return {
+    ...state,
+    tiles: nextTiles,
+    units: nextUnits,
+    undoMove: null,
+    log: appendLog(state.log, state.turn, source.faction, logText, 'supply'),
+  };
 }
 
 export function finalizePendingMove(state: GameState): GameState {
@@ -684,7 +826,7 @@ export function endTurn(state: GameState, rngFn: () => number = Math.random): Ga
     let hp = u.hp;
 
     if (spec.domain === 'air' && !onFriendlyAirport) {
-      fuel = Math.max(0, fuel - 2);
+      fuel = Math.max(0, fuel - 1);
       if (fuel <= 0) {
         log = appendLog(log, nextTurn, nextFaction, `${spec.shortName}が燃料切れで墜落！`, 'alert');
         nextStats.unitsLost[nextFaction] += 1;

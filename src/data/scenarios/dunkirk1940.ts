@@ -24,7 +24,7 @@ export const SCENARIO_DUNKIRK: ScenarioDef = {
     //0123456789012345
     '.........wwwwwww', // row 0
     '....ff....ww...A', // row 1
-    'A..f..r...w..c..', // row 2
+    'A..f..rA..w..c..', // row 2
     '.rFrrrr..wb.rF..', // row 3
     '.r..c..r..w..rH.', // row 4
     '.H..f..c..w.cr..', // row 5
@@ -32,7 +32,7 @@ export const SCENARIO_DUNKIRK: ScenarioDef = {
     '.r..c...wb..rF..', // row 7
     '.rFrrrrrr..rr...', // row 8
     '..f....c..f..c..', // row 9
-    '....ff....ff....', // row 10
+    'A...ff..A.ff...A', // row 10
     '.......ff.......', // row 11
   ],
   owners: [
@@ -41,6 +41,7 @@ export const SCENARIO_DUNKIRK: ScenarioDef = {
     { col: 2, row: 3, owner: 'germany' },
     { col: 2, row: 8, owner: 'germany' },
     { col: 0, row: 2, owner: 'germany' },
+    { col: 0, row: 10, owner: 'germany' },
     { col: 4, row: 4, owner: 'germany' },
     { col: 4, row: 7, owner: 'germany' },
     // Allies (East pocket)
@@ -48,6 +49,7 @@ export const SCENARIO_DUNKIRK: ScenarioDef = {
     { col: 13, row: 3, owner: 'allies' },
     { col: 13, row: 7, owner: 'allies' },
     { col: 15, row: 1, owner: 'allies' },
+    { col: 15, row: 10, owner: 'allies' },
     { col: 13, row: 2, owner: 'allies' },
     { col: 12, row: 5, owner: 'allies' },
     { col: 13, row: 9, owner: 'allies' },
