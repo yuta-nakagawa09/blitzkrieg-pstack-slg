@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
@@ -210,8 +212,15 @@ describe('campaign engine, branching graph, and core unit carryover', () => {
         onSelectScenario: () => undefined,
       })
     );
+    expect(resultHtml).toContain('result-modal-box');
+    expect(resultHtml).toContain('戦線ルート');
+    expect(resultHtml).toContain('別の作戦を選ぶ');
+    expect(resultHtml).toContain('もう一度プレイ');
     expect(resultHtml).toContain('次作戦へ進軍（第2作戦：低地諸国電撃突破）');
     expect(resultHtml).toContain('次作戦へ引き継ぐ生存コア部隊');
-    expect(resultHtml).toContain('戦線ルート');
+
+    const css = readFileSync(resolve(process.cwd(), 'src/app/globals.css'), 'utf8');
+    expect(css).toMatch(/\.modal-actions\s*\{[^}]*flex-wrap:\s*wrap;/);
+    expect(css).toMatch(/\.result-modal-box\s*\{[^}]*max-width:\s*680px;/);
   });
 });

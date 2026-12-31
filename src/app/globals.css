@@ -540,9 +540,17 @@ body {
 
 .modal-actions {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: flex-end;
   gap: 8px;
   margin-top: 10px;
+}
+
+.modal-actions .cmd-btn {
+  max-width: 100%;
+  white-space: normal;
+  line-height: 1.3;
 }
 
 .prod-list {
@@ -971,6 +979,10 @@ body {
 .scenario-card-actions {
   display: flex;
   justify-content: flex-end;
+}
+
+.result-modal-box {
+  max-width: 680px;
 }
 
 .campaign-modal-box {

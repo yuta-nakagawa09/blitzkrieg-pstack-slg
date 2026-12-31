@@ -40,7 +40,7 @@ export function ResultModal({
 
   return (
     <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="終戦報告">
-      <div className="modal-box panel-box">
+      <div className="modal-box panel-box result-modal-box">
         <div className="modal-head">
           <h2>{state.scenarioName} — 終戦報告</h2>
         </div>
