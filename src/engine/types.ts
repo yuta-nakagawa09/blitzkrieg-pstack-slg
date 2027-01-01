@@ -23,7 +23,11 @@ export type TerrainType =
   | 'city'
   | 'factory'
   | 'airport'
-  | 'hq';
+  | 'hq'
+  | 'sea'
+  | 'coast'
+  | 'port'
+  | 'reef';
 
 export type WeatherType = 'clear' | 'cloudy' | 'rain' | 'snow';
 export type TimeOfDay = 'day' | 'dusk' | 'night';
@@ -58,6 +62,9 @@ export interface UnitSpec {
   canCapture: boolean;
   canMoveAndFire: boolean;
   canResupply: boolean;
+  isStealth?: boolean;
+  canDetectStealth?: boolean;
+  canResupplyAir?: boolean;
   weapons: WeaponSpec[];
   evolveTo?: string;
   evolveXp?: number;

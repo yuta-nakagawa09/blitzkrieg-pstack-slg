@@ -34,6 +34,10 @@ const terrainTypeSchema = z.enum([
   'factory',
   'airport',
   'hq',
+  'sea',
+  'coast',
+  'port',
+  'reef',
 ]);
 const weatherSchema = z.enum(['clear', 'cloudy', 'rain', 'snow']);
 export const timeOfDaySchema = z.enum(['day', 'dusk', 'night']);
@@ -98,6 +102,9 @@ export const unitSpecSchema = z
     canCapture: z.boolean(),
     canMoveAndFire: z.boolean(),
     canResupply: z.boolean(),
+    isStealth: z.boolean().optional(),
+    canDetectStealth: z.boolean().optional(),
+    canResupplyAir: z.boolean().optional(),
     weapons: z.array(weaponSpecSchema),
     evolveTo: z.string().min(1).optional(),
     evolveXp: z.number().int().min(1).optional(),

@@ -91,6 +91,42 @@ export const TERRAINS: Record<TerrainType, TerrainSpec> = {
     producesDomain: null,
     moveCost: { foot: 1, tracked: 1, wheeled: 1, air: 1, naval: Infinity },
   },
+  sea: {
+    id: 'sea',
+    name: '海域',
+    defense: 0,
+    income: 0,
+    capturable: false,
+    producesDomain: null,
+    moveCost: { foot: Infinity, tracked: Infinity, wheeled: Infinity, air: 1, naval: 1 },
+  },
+  coast: {
+    id: 'coast',
+    name: '沿岸・浅瀬',
+    defense: 0.05,
+    income: 0,
+    capturable: false,
+    producesDomain: null,
+    moveCost: { foot: 1.5, tracked: 2, wheeled: 2, air: 1, naval: 1 },
+  },
+  port: {
+    id: 'port',
+    name: '港湾',
+    defense: 0.25,
+    income: 150,
+    capturable: true,
+    producesDomain: 'sea',
+    moveCost: { foot: 1, tracked: 1, wheeled: 1, air: 1, naval: 1 },
+  },
+  reef: {
+    id: 'reef',
+    name: '暗礁',
+    defense: 0.20,
+    income: 0,
+    capturable: false,
+    producesDomain: null,
+    moveCost: { foot: Infinity, tracked: Infinity, wheeled: Infinity, air: 1, naval: 2 },
+  },
 };
 
 export function getTerrainSpec(terrain: TerrainType): TerrainSpec {

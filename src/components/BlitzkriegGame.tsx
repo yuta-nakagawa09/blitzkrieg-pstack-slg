@@ -75,7 +75,11 @@ function countBases(state: GameState, faction: "germany" | "allies"): number {
   return state.tiles.filter(
     (t) =>
       t.owner === faction &&
-      (t.terrain === "city" || t.terrain === "factory" || t.terrain === "airport" || t.terrain === "hq")
+      (t.terrain === "city" ||
+        t.terrain === "factory" ||
+        t.terrain === "airport" ||
+        t.terrain === "port" ||
+        t.terrain === "hq")
   ).length;
 }
 
