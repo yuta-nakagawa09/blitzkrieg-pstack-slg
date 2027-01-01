@@ -4,10 +4,10 @@ import { canUnitFireAfterMove, getAttackableTargets, resolveCombat } from '@/eng
 import { getNeighbors, hexKey } from '@/engine/hex';
 import {
   computeMergeableTargets,
-  computeReachableHexes,
   getTileAt,
   getUnitAt,
   MAX_UNIT_HP,
+  resolveMovementPath,
 } from '@/engine/movement';
 export { MAX_UNIT_HP };
 import type {
@@ -316,20 +316,20 @@ export function moveUnit(
     return state;
   }
 
-  const reachable = computeReachableHexes(state, unit);
-  const node = reachable.get(hexKey(toCol, toRow));
-  if (!node) return state;
+  const resolved = resolveMovementPath(state, unit, toCol, toRow);
+  if (!resolved) return state;
 
-  const fuelSpent = Math.ceil(node.cost);
+  const { destCol, destRow, fuelSpent, ambushed, ambushedBy } = resolved;
+  const didMove = destCol !== unit.col || destRow !== unit.row;
   const nextUnits = state.units.map((u) => {
     if (u.uid === uid) {
       return {
         ...u,
-        col: toCol,
-        row: toRow,
+        col: destCol,
+        row: destRow,
         fuel: Math.max(0, u.fuel - fuelSpent),
         hasMoved: true,
-        hasActed: false,
+        hasActed: ambushed ? true : false,
       };
     }
     if (u.faction === state.activeFaction && u.hasMoved && !u.hasActed) {
@@ -338,12 +338,32 @@ export function moveUnit(
     return u;
   });
 
-  const nextTiles = state.tiles.map((t) => {
-    if (t.col === unit.col && t.row === unit.row && t.maxCapture > 0 && t.captureProgress < t.maxCapture) {
-      return { ...t, captureProgress: t.maxCapture };
-    }
-    return t;
-  });
+  const nextTiles = didMove
+    ? state.tiles.map((t) => {
+        if (t.col === unit.col && t.row === unit.row && t.maxCapture > 0 && t.captureProgress < t.maxCapture) {
+          return { ...t, captureProgress: t.maxCapture };
+        }
+        return t;
+      })
+    : state.tiles;
+
+  if (ambushed && ambushedBy) {
+    const moverSpec = getUnitSpec(unit.specId);
+    const blockerSpec = getUnitSpec(ambushedBy.specId);
+    return {
+      ...state,
+      tiles: nextTiles,
+      units: nextUnits,
+      undoMove: null,
+      log: appendLog(
+        state.log,
+        state.turn,
+        unit.faction,
+        `【遭遇・待ち伏せ】${moverSpec.shortName}が(${ambushedBy.col},${ambushedBy.row})に潜伏していた${blockerSpec.shortName}と遭遇し行動停止！`,
+        'alert'
+      ),
+    };
+  }
 
   const provisionalState: GameState = {
     ...state,

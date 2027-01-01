@@ -56,6 +56,9 @@ export function UnitInfoCard({
           </span>
         ) : null}
         {spec.canCapture ? <span className="capture-capable-tag">拠点占領可</span> : null}
+        {spec.category === "recon" ? (
+          <span className="recon-tag">偵察特化(視界{spec.vision})</span>
+        ) : null}
         {showNoMoveFireTag ? <span className="no-move-fire-tag">移動後攻撃不可</span> : null}
         {airFuelLow ? <span className="fuel-warn-tag">燃料警戒</span> : null}
       </div>

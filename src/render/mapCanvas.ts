@@ -3,7 +3,7 @@ import { getUnitRank } from '@/engine/combat';
 import { getHexCorners, getNeighbors, hexKey, hexToPixel, pixelToHex } from '@/engine/hex';
 import type { ReachableNode } from '@/engine/movement';
 import type { Faction, GameState, HexCoord, HexTile, UnitInstance } from '@/engine/types';
-import { computeVisibleHexes } from '@/engine/visibility';
+import { computeVisibleHexes, isUnitVisible } from '@/engine/visibility';
 import { getUnitSpriteCanvas } from '@/render/sprites';
 
 export interface MapViewState {
@@ -598,7 +598,7 @@ export class MapCanvasRenderer {
     }
 
     for (const unit of state.units) {
-      if (visible && unit.faction !== 'germany' && !visible.has(hexKey(unit.col, unit.row))) {
+      if (state.fogOfWar && !isUnitVisible(state, unit, 'germany')) {
         continue;
       }
       const { x, y } = hexToPixel(unit.col, unit.row, r, this.originX, this.originY);

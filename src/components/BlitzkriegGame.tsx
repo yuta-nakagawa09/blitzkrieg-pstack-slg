@@ -54,7 +54,7 @@ import {
   type MergeTargetNode,
 } from "@/engine/movement";
 import type { CombatResult, GameState, HexCoord, ScenarioDef, UnitInstance } from "@/engine/types";
-import { isUnitVisibleTo } from "@/engine/visibility";
+import { isUnitVisible, isUnitVisibleTo } from "@/engine/visibility";
 import { resolveModalVisibility } from "@/lib/modal-visibility";
 import { MapCanvasRenderer } from "@/render/mapCanvas";
 
@@ -397,6 +397,8 @@ export function BlitzkriegGame() {
       if (aiBusy || cur.activeFaction !== "germany" || cur.result !== "ongoing") return;
 
       const clickedUnit = getUnitAt(cur, coord.col, coord.row);
+      const clickedVisibleUnit =
+        clickedUnit && isUnitVisible(cur, clickedUnit, "germany") ? clickedUnit : undefined;
       const clickedTile = getTileAt(cur, coord.col, coord.row);
       const sel = viewStateRef.current.selectedUnitUid
         ? cur.units.find((u) => u.uid === viewStateRef.current.selectedUnitUid) ?? null
@@ -404,11 +406,11 @@ export function BlitzkriegGame() {
 
       if (
         sel &&
-        clickedUnit &&
-        viewStateRef.current.attackableUids.has(clickedUnit.uid) &&
-        canAttackTarget(cur, sel, clickedUnit, sel.hasMoved)
+        clickedVisibleUnit &&
+        viewStateRef.current.attackableUids.has(clickedVisibleUnit.uid) &&
+        canAttackTarget(cur, sel, clickedVisibleUnit, sel.hasMoved)
       ) {
-        const res = attackUnit(cur, sel.uid, clickedUnit.uid);
+        const res = attackUnit(cur, sel.uid, clickedVisibleUnit.uid);
         if (res) {
           stateRef.current = res.nextState;
           setState(res.nextState);
@@ -420,11 +422,14 @@ export function BlitzkriegGame() {
         return;
       }
 
-      if (sel && !clickedUnit && viewStateRef.current.reachable.has(`${coord.col},${coord.row}`)) {
+      if (sel && !clickedVisibleUnit && viewStateRef.current.reachable.has(`${coord.col},${coord.row}`)) {
         const next = moveUnit(cur, sel.uid, coord.col, coord.row);
         stateRef.current = next;
         setState(next);
-        sfx.move();
+        const wasAmbushed =
+          next.log[0] !== cur.log[0] && Boolean(next.log[0]?.text.includes("遭遇・待ち伏せ"));
+        if (wasAmbushed) sfx.cannon();
+        else sfx.move();
         setSelectedFacility(null);
         return;
       }
