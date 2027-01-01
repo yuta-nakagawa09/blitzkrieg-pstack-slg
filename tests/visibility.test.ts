@@ -10,6 +10,7 @@ import {
   endTurn,
   moveUnit,
   produceUnit,
+  resupplyAdjacent,
   waitUnit,
 } from '@/engine/gameState';
 import { hexKey } from '@/engine/hex';
@@ -282,6 +283,9 @@ describe('fog of war, terrain concealment, recon cars, and ambush encounters', (
       } else if (action.type === 'move_and_capture') {
         if (action.moveTo) aiState = moveUnit(aiState, action.uid, action.moveTo.col, action.moveTo.row);
         aiState = captureTile(aiState, action.uid);
+      } else if (action.type === 'move_and_resupply') {
+        if (action.moveTo) aiState = moveUnit(aiState, action.uid, action.moveTo.col, action.moveTo.row);
+        aiState = resupplyAdjacent(aiState, action.uid);
       } else if (action.type === 'move_and_attack') {
         if (action.moveTo) aiState = moveUnit(aiState, action.uid, action.moveTo.col, action.moveTo.row);
         const res = attackUnit(aiState, action.uid, action.targetUid, () => 0.5);

@@ -1,5 +1,6 @@
 import { getUnitSpec } from '@/data/units';
 import { getUnitRank } from '@/engine/combat';
+import { getUnitLogisticsStatus } from '@/engine/gameState';
 import { getHexCorners, getNeighbors, hexKey, hexToPixel, pixelToHex } from '@/engine/hex';
 import type { ReachableNode } from '@/engine/movement';
 import type { Faction, GameState, HexCoord, HexTile, UnitInstance } from '@/engine/types';
@@ -383,18 +384,21 @@ export class MapCanvasRenderer {
   }
 
   private drawUnit(
+    state: GameState,
     unit: UnitInstance,
     cx: number,
     cy: number,
     r: number,
     isSelected: boolean,
-    showActedState: boolean
+    showActedState: boolean,
+    pulse: number
   ): void {
     const ctx = this.ctx;
     const spec = getUnitSpec(unit.specId);
     const scale = r >= 26 ? 2 : 1;
     const sprite = getUnitSpriteCanvas(unit.specId, unit.faction, scale);
     const drawSize = Math.round(r * 1.18);
+    const logistics = getUnitLogisticsStatus(state, unit);
 
     ctx.save();
     if (showActedState) {
@@ -418,6 +422,13 @@ export class MapCanvasRenderer {
     ctx.drawImage(sprite, Math.round(cx - drawSize / 2), Math.round(cy - drawSize / 2 + liftY), drawSize, drawSize);
     ctx.restore();
 
+    if (logistics.airReturn?.critical) {
+      ctx.strokeStyle = `rgba(239, 68, 68, ${0.55 + pulse * 0.4})`;
+      ctx.lineWidth = 2.2;
+      this.traceHex(cx, cy, r - 4);
+      ctx.stroke();
+    }
+
     if (isSelected) {
       ctx.strokeStyle = '#ffd166';
       ctx.lineWidth = 2.5;
@@ -436,17 +447,38 @@ export class MapCanvasRenderer {
       ctx.fillText('★'.repeat(rank), cx - r * 0.5, cy - r * 0.49);
     }
 
-    const lowFuel = unit.fuel <= Math.ceil(spec.maxFuel * 0.25);
-    const lowAmmo =
-      spec.weapons.length > 0 && spec.weapons.some((w, i) => w.maxAmmo > 0 && (unit.ammo[i] ?? 0) <= 1);
-    if (lowFuel || lowAmmo) {
-      ctx.fillStyle = lowFuel ? '#ef476f' : '#f4a261';
-      ctx.beginPath();
-      ctx.arc(cx + r * 0.36, cy - r * 0.36, 4.5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = '#151515';
-      ctx.lineWidth = 1;
-      ctx.stroke();
+    const badges: Array<{ label: string; bg: string; border: string; fg: string }> = [];
+    if (logistics.airReturn?.critical) {
+      badges.push({ label: '帰還!', bg: '#7f1d1d', border: '#f87171', fg: '#fee2e2' });
+    } else if (logistics.airReturn?.warning) {
+      badges.push({ label: '航続!', bg: '#6b2135', border: '#fb7185', fg: '#ffe4e6' });
+    } else if (logistics.fuelEmpty) {
+      badges.push({ label: '燃0', bg: '#7f1d1d', border: '#f87171', fg: '#fee2e2' });
+    } else if (logistics.fuelLow) {
+      badges.push({ label: '燃!', bg: '#5c2b16', border: '#fb923c', fg: '#ffedd5' });
+    }
+    if (logistics.ammoOut) {
+      badges.push({ label: '弾切', bg: '#7c2d12', border: '#fb923c', fg: '#ffedd5' });
+    } else if (logistics.ammoLow) {
+      badges.push({ label: '弾少', bg: '#4a3514', border: '#f59e0b', fg: '#fef3c7' });
+    }
+    if (badges.length > 0) {
+      const badgeH = r >= 30 ? 12 : 10;
+      ctx.font = `bold ${r >= 30 ? 9 : 8}px sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      badges.forEach((b, idx) => {
+        const badgeW = Math.max(20, Math.ceil(ctx.measureText(b.label).width) + 6);
+        const bx = cx + r * 0.54 - badgeW;
+        const by = cy - r * 0.56 + idx * (badgeH + 2);
+        ctx.fillStyle = b.bg;
+        ctx.fillRect(bx, by, badgeW, badgeH);
+        ctx.strokeStyle = b.border;
+        ctx.lineWidth = 1;
+        ctx.strokeRect(bx, by, badgeW, badgeH);
+        ctx.fillStyle = b.fg;
+        ctx.fillText(b.label, bx + badgeW / 2, by + badgeH / 2 + 0.5);
+      });
     }
 
     // Bottom-left "E" (End) badge for acted units
@@ -603,12 +635,14 @@ export class MapCanvasRenderer {
       }
       const { x, y } = hexToPixel(unit.col, unit.row, r, this.originX, this.originY);
       this.drawUnit(
+        state,
         unit,
         x,
         y,
         r,
         unit.uid === view.selectedUnitUid,
-        unit.hasActed && unit.faction === state.activeFaction
+        unit.hasActed && unit.faction === state.activeFaction,
+        pulse
       );
 
       if (view.canCaptureSelectedTile && unit.uid === view.selectedUnitUid) {

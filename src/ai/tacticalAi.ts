@@ -1,8 +1,8 @@
 import { getTerrainSpec } from '@/data/terrains';
 import { getProducibleUnits, getUnitSpec } from '@/data/units';
 import { canUnitFireAfterMove, forecastCombat, getAttackableTargets } from '@/engine/combat';
-import { canCaptureTile, canEvolveUnit, canProduceAtTile } from '@/engine/gameState';
-import { hexDistance, hexKey } from '@/engine/hex';
+import { canCaptureTile, canEvolveUnit, canProduceAtTile, getResuppliableNeighbors, getUnitLogisticsStatus } from '@/engine/gameState';
+import { getNeighbors, hexDistance, hexKey } from '@/engine/hex';
 import { computeReachableHexes, getTileAt, getUnitAt } from '@/engine/movement';
 import type { Faction, GameState, HexCoord, HexTile, UnitInstance } from '@/engine/types';
 import { isUnitVisible } from '@/engine/visibility';
@@ -10,6 +10,7 @@ import { isUnitVisible } from '@/engine/visibility';
 export type AiAction =
   | { type: 'move_and_attack'; uid: string; moveTo?: HexCoord; targetUid: string }
   | { type: 'move_and_capture'; uid: string; moveTo?: HexCoord }
+  | { type: 'move_and_resupply'; uid: string; moveTo?: HexCoord }
   | { type: 'move_and_wait'; uid: string; moveTo: HexCoord }
   | { type: 'evolve'; uid: string }
   | { type: 'produce'; specId: string; col: number; row: number }
@@ -60,8 +61,11 @@ function findNearestObjective(state: GameState, unit: UnitInstance, faction: Fac
 
 function findNearestFriendlyBase(state: GameState, unit: UnitInstance): HexTile | null {
   const spec = getUnitSpec(unit.specId);
-  let best: HexTile | null = null;
-  let bestDist = Infinity;
+  let bestUnoccupied: HexTile | null = null;
+  let bestUnoccupiedDist = Infinity;
+  let bestAny: HexTile | null = null;
+  let bestAnyDist = Infinity;
+
   for (const tile of state.tiles) {
     if (tile.owner !== unit.faction) continue;
     const ok =
@@ -69,15 +73,19 @@ function findNearestFriendlyBase(state: GameState, unit: UnitInstance): HexTile 
         ? tile.terrain === 'airport'
         : tile.terrain === 'city' || tile.terrain === 'factory' || tile.terrain === 'hq';
     if (!ok) continue;
+    const d = hexDistance({ col: unit.col, row: unit.row }, { col: tile.col, row: tile.row });
+    if (d < bestAnyDist) {
+      bestAnyDist = d;
+      bestAny = tile;
+    }
     const occ = getUnitAt(state, tile.col, tile.row);
     if (occ && occ.uid !== unit.uid) continue;
-    const d = hexDistance({ col: unit.col, row: unit.row }, { col: tile.col, row: tile.row });
-    if (d < bestDist) {
-      bestDist = d;
-      best = tile;
+    if (d < bestUnoccupiedDist) {
+      bestUnoccupiedDist = d;
+      bestUnoccupied = tile;
     }
   }
-  return best;
+  return bestUnoccupied ?? (spec.domain === 'air' ? bestAny : null);
 }
 
 function evaluateUnitAction(state: GameState, unit: UnitInstance): AiAction | null {
@@ -98,10 +106,79 @@ function evaluateUnitAction(state: GameState, unit: UnitInstance): AiAction | nu
     ...Array.from(reachable.values()).map((n) => ({ col: n.col, row: n.row, moved: true })),
   ];
 
-  const outOfAmmo =
-    spec.weapons.length > 0 && spec.weapons.every((_, i) => (unit.ammo[i] ?? 0) <= 0);
+  if (spec.canResupply) {
+    if (getResuppliableNeighbors(state, unit).length > 0) {
+      return { type: 'move_and_resupply', uid: unit.uid };
+    }
+    let bestStop: { moveTo: HexCoord; count: number; cost: number } | null = null;
+    for (const n of reachable.values()) {
+      const virtualTruck: UnitInstance = { ...unit, col: n.col, row: n.row };
+      const count = getResuppliableNeighbors(state, virtualTruck).length;
+      if (count > 0 && (!bestStop || count > bestStop.count || (count === bestStop.count && n.cost < bestStop.cost))) {
+        bestStop = { moveTo: { col: n.col, row: n.row }, count, cost: n.cost };
+      }
+    }
+    if (bestStop) {
+      return { type: 'move_and_resupply', uid: unit.uid, moveTo: bestStop.moveTo };
+    }
+
+    const needers = state.units.filter((u) => {
+      if (u.faction !== faction || u.uid === unit.uid) return false;
+      const oSpec = getUnitSpec(u.specId);
+      if (oSpec.domain !== 'land') return false;
+      return (
+        u.fuel < oSpec.maxFuel ||
+        oSpec.weapons.some((w, i) => (u.ammo[i] ?? 0) < w.maxAmmo)
+      );
+    });
+    const escortTargets =
+      needers.length > 0
+        ? needers
+        : state.units.filter((u) => {
+            if (u.faction !== faction || u.uid === unit.uid) return false;
+            const c = getUnitSpec(u.specId).category;
+            return c === 'armor' || c === 'artillery';
+          });
+    if (escortTargets.length > 0 && reachable.size > 0) {
+      let target = escortTargets[0]!;
+      let targetDist = hexDistance({ col: unit.col, row: unit.row }, { col: target.col, row: target.row });
+      for (const u of escortTargets) {
+        const d = hexDistance({ col: unit.col, row: unit.row }, { col: u.col, row: u.row });
+        if (d < targetDist) {
+          targetDist = d;
+          target = u;
+        }
+      }
+      if (targetDist > 1) {
+        let bestMove: HexCoord | null = null;
+        let bestDist = targetDist;
+        for (const n of reachable.values()) {
+          const d = hexDistance({ col: n.col, row: n.row }, { col: target.col, row: target.row });
+          if (d < bestDist) {
+            bestDist = d;
+            bestMove = { col: n.col, row: n.row };
+          }
+        }
+        if (bestMove) {
+          const adjNow = getNeighbors(bestMove.col, bestMove.row, state.width, state.height).some(
+            (pt) => pt.col === target.col && pt.row === target.row
+          );
+          if (adjNow && needers.some((u) => u.uid === target.uid)) {
+            return { type: 'move_and_resupply', uid: unit.uid, moveTo: bestMove };
+          }
+          return { type: 'move_and_wait', uid: unit.uid, moveTo: bestMove };
+        }
+      }
+    }
+    return { type: 'wait', uid: unit.uid };
+  }
+
+  const logistics = getUnitLogisticsStatus(state, unit);
   const needsResupply =
-    unit.hp <= 3 || unit.fuel <= Math.ceil(spec.maxFuel * 0.28) || outOfAmmo;
+    unit.hp <= 3 ||
+    logistics.fuelLow ||
+    logistics.ammoOut ||
+    Boolean(logistics.airReturn?.warning);
 
   if (needsResupply) {
     const base = findNearestFriendlyBase(state, unit);
