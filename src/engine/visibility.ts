@@ -1,15 +1,15 @@
 import { getUnitSpec } from '@/data/units';
+import { getEffectiveVisionRadius } from '@/engine/environment';
 import { hexDistance, hexKey } from '@/engine/hex';
 import type { Faction, GameState } from '@/engine/types';
 
 export function computeVisibleHexes(state: GameState, faction: Faction): Set<string> {
   const visible = new Set<string>();
-  const rainPenalty = state.weather === 'rain' ? 1 : 0;
 
   for (const unit of state.units) {
     if (unit.faction !== faction) continue;
     const spec = getUnitSpec(unit.specId);
-    const radius = Math.max(2, spec.vision - rainPenalty);
+    const radius = getEffectiveVisionRadius(spec.vision, state.weather, state.timeOfDay);
     for (let row = 0; row < state.height; row++) {
       for (let col = 0; col < state.width; col++) {
         if (hexDistance({ col: unit.col, row: unit.row }, { col, row }) <= radius) {
@@ -19,6 +19,7 @@ export function computeVisibleHexes(state: GameState, faction: Faction): Set<str
     }
   }
 
+  const baseRadius = state.timeOfDay === 'night' ? 1 : 2;
   for (const tile of state.tiles) {
     if (tile.owner !== faction) continue;
     if (
@@ -29,7 +30,7 @@ export function computeVisibleHexes(state: GameState, faction: Faction): Set<str
     ) {
       for (let row = 0; row < state.height; row++) {
         for (let col = 0; col < state.width; col++) {
-          if (hexDistance({ col: tile.col, row: tile.row }, { col, row }) <= 2) {
+          if (hexDistance({ col: tile.col, row: tile.row }, { col, row }) <= baseRadius) {
             visible.add(hexKey(col, row));
           }
         }

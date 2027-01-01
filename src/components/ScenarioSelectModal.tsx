@@ -1,5 +1,6 @@
 "use client";
 
+import { getWeatherLabel } from "@/engine/environment";
 import type { ScenarioDef } from "@/engine/types";
 
 export interface ScenarioSelectModalProps {
@@ -7,12 +8,6 @@ export interface ScenarioSelectModalProps {
   currentScenarioId: string;
   onSelect: (scenario: ScenarioDef) => void;
   onClose: () => void;
-}
-
-function weatherBadge(w: ScenarioDef["initialWeather"]): string {
-  if (w === "clear") return "晴天";
-  if (w === "cloudy") return "曇天";
-  return "雨天";
 }
 
 export function ScenarioSelectModal({
@@ -58,7 +53,7 @@ export function ScenarioSelectModal({
                     <strong>{sc.maxTurns}T</strong>
                     <span className="lbl">(大勝≤{sc.majorVictoryTurn}T)</span>
                   </span>
-                  <span className="stat-chip">{weatherBadge(sc.initialWeather)}</span>
+                  <span className="stat-chip">{getWeatherLabel(sc.initialWeather)}</span>
                   <span className="stat-chip">
                     <span className="lbl">資金</span>
                     <strong>{sc.initialFunds.germany}</strong>

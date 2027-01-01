@@ -91,4 +91,45 @@ describe('movement & ZOC', () => {
     expect(reachable.has(hexKey(2, 1))).toBe(true);
     expect(reachable.has(hexKey(3, 1))).toBe(false);
   });
+
+  it('increases movement costs in rain (mud) and snow across land and air types', () => {
+    // Rain (mud)
+    expect(getMoveCost('plain', 'wheeled', 'rain')).toBe(2.5);
+    expect(getMoveCost('forest', 'wheeled', 'rain')).toBe(4);
+    expect(getMoveCost('plain', 'tracked', 'rain')).toBe(1.5);
+    expect(getMoveCost('forest', 'tracked', 'rain')).toBe(2.5);
+    expect(getMoveCost('road', 'wheeled', 'rain')).toBe(1);
+    expect(getMoveCost('plain', 'air', 'rain')).toBe(1);
+
+    // Snow (積雪)
+    expect(getMoveCost('plain', 'wheeled', 'snow')).toBe(2.5);
+    expect(getMoveCost('road', 'wheeled', 'snow')).toBe(1.5);
+    expect(getMoveCost('plain', 'tracked', 'snow')).toBe(1.5);
+    expect(getMoveCost('road', 'tracked', 'snow')).toBe(1.5);
+    expect(getMoveCost('plain', 'foot', 'snow')).toBe(1.5);
+    expect(getMoveCost('mountain', 'foot', 'snow')).toBe(3.5);
+    expect(getMoveCost('plain', 'air', 'snow')).toBe(1.5);
+
+    // Verify computeReachableHexes shrinks tank range in snow/rain (movePoints 6: clear=6, snow/rain=4)
+    const clearState = createScenarioState(
+      makeTestScenario([{ specId: 'ger_pz2', col: 0, row: 1 }], ['.......', '.......', '.......'])
+    );
+    const rainState = { ...clearState, weather: 'rain' as const };
+    const snowState = { ...clearState, weather: 'snow' as const };
+
+    expect(computeReachableHexes(clearState, clearState.units[0]!).has(hexKey(6, 1))).toBe(true);
+    expect(computeReachableHexes(rainState, rainState.units[0]!).has(hexKey(4, 1))).toBe(true);
+    expect(computeReachableHexes(rainState, rainState.units[0]!).has(hexKey(5, 1))).toBe(false);
+    expect(computeReachableHexes(snowState, snowState.units[0]!).has(hexKey(4, 1))).toBe(true);
+    expect(computeReachableHexes(snowState, snowState.units[0]!).has(hexKey(5, 1))).toBe(false);
+
+    // Snow shortens air sortie range (Bf109E movePoints 8 -> cost 1.5/hex -> max 5 hexes)
+    const airSnow = createScenarioState(
+      makeTestScenario([{ specId: 'ger_bf109', col: 0, row: 1 }], ['........', '........', '........'])
+    );
+    const snowAirState = { ...airSnow, weather: 'snow' as const };
+    expect(computeReachableHexes(airSnow, airSnow.units[0]!).has(hexKey(7, 1))).toBe(true);
+    expect(computeReachableHexes(snowAirState, snowAirState.units[0]!).has(hexKey(5, 1))).toBe(true);
+    expect(computeReachableHexes(snowAirState, snowAirState.units[0]!).has(hexKey(6, 1))).toBe(false);
+  });
 });

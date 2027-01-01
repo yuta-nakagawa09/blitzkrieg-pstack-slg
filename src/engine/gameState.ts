@@ -1,6 +1,12 @@
 import { getTerrainSpec } from '@/data/terrains';
 import { getUnitSpec } from '@/data/units';
 import { canUnitFireAfterMove, getAttackableTargets, resolveCombat } from '@/engine/combat';
+import {
+  getTimeOfDayForTurn,
+  getTimeOfDayLabel,
+  getWeatherLabel,
+  nextWeather,
+} from '@/engine/environment';
 import { getNeighbors, hexKey } from '@/engine/hex';
 import {
   computeMergeableTargets,
@@ -20,7 +26,6 @@ import type {
   ScenarioDef,
   TerrainType,
   UnitInstance,
-  WeatherType,
 } from '@/engine/types';
 
 export const TILE_CHAR_MAP: Readonly<Record<string, TerrainType>> = {
@@ -101,6 +106,7 @@ export function createScenarioState(scenario: ScenarioDef, fogOfWar = false): Ga
     majorVictoryTurn: scenario.majorVictoryTurn,
     activeFaction: 'germany',
     weather: scenario.initialWeather,
+    timeOfDay: scenario.initialTimeOfDay ?? 'day',
     fogOfWar,
     width: scenario.width,
     height: scenario.height,
@@ -756,22 +762,6 @@ export function produceUnit(
   };
 }
 
-function nextWeather(current: WeatherType, rng: number): WeatherType {
-  if (current === 'clear') {
-    if (rng < 0.7) return 'clear';
-    if (rng < 0.92) return 'cloudy';
-    return 'rain';
-  }
-  if (current === 'cloudy') {
-    if (rng < 0.45) return 'clear';
-    if (rng < 0.8) return 'cloudy';
-    return 'rain';
-  }
-  if (rng < 0.5) return 'cloudy';
-  if (rng < 0.75) return 'clear';
-  return 'rain';
-}
-
 export function getFactionIncome(state: GameState, faction: Faction): number {
   let income = 0;
   for (const tile of state.tiles) {
@@ -790,11 +780,21 @@ export function endTurn(state: GameState, rngFn: () => number = Math.random): Ga
 
   let log = state.log;
   let weather = state.weather;
+  let timeOfDay = state.timeOfDay;
   if (nextFaction === 'germany' && nextTurn <= state.maxTurns) {
     weather = nextWeather(state.weather, rngFn());
     if (weather !== state.weather) {
-      const label = weather === 'clear' ? '晴天' : weather === 'cloudy' ? '曇天' : '雨天';
-      log = appendLog(log, nextTurn, nextFaction, `天候が「${label}」に変化`, 'info');
+      log = appendLog(log, nextTurn, nextFaction, `天候が「${getWeatherLabel(weather)}」に変化`, 'info');
+    }
+    timeOfDay = getTimeOfDayForTurn(nextTurn);
+    if (timeOfDay !== state.timeOfDay) {
+      log = appendLog(
+        log,
+        nextTurn,
+        nextFaction,
+        `時間帯が「${getTimeOfDayLabel(timeOfDay)}」に移行`,
+        'info'
+      );
     }
   }
 
@@ -881,6 +881,7 @@ export function endTurn(state: GameState, rngFn: () => number = Math.random): Ga
     turn: nextTurn,
     activeFaction: nextFaction,
     weather,
+    timeOfDay,
     tiles: nextTiles,
     units: nextUnits,
     funds: {

@@ -677,7 +677,17 @@ export class MapCanvasRenderer {
       ctx.stroke();
     }
 
+    if (state.timeOfDay === 'dusk') {
+      ctx.fillStyle = 'rgba(210, 115, 45, 0.11)';
+      ctx.fillRect(0, 0, this.widthCss, this.heightCss);
+    } else if (state.timeOfDay === 'night') {
+      ctx.fillStyle = 'rgba(10, 22, 52, 0.24)';
+      ctx.fillRect(0, 0, this.widthCss, this.heightCss);
+    }
+
     if (state.weather === 'rain') {
+      ctx.fillStyle = 'rgba(120, 160, 210, 0.06)';
+      ctx.fillRect(0, 0, this.widthCss, this.heightCss);
       ctx.strokeStyle = 'rgba(200, 228, 255, 0.25)';
       ctx.lineWidth = 1;
       const offset = (view.pulseTime * 0.25) % 40;
@@ -689,6 +699,20 @@ export class MapCanvasRenderer {
           ctx.moveTo(rx, ry);
           ctx.lineTo(rx - 6, ry + 14);
           ctx.stroke();
+        }
+      }
+    } else if (state.weather === 'snow') {
+      ctx.fillStyle = 'rgba(220, 236, 255, 0.08)';
+      ctx.fillRect(0, 0, this.widthCss, this.heightCss);
+      ctx.fillStyle = 'rgba(240, 248, 255, 0.48)';
+      const offsetY = (view.pulseTime * 0.06) % 48;
+      const offsetX = Math.sin(view.pulseTime * 0.0015) * 10;
+      for (let i = -48; i < this.widthCss + 48; i += 34) {
+        for (let j = -48; j < this.heightCss + 48; j += 42) {
+          const sx = Math.round(i + ((j * 7) % 19) + offsetX);
+          const sy = Math.round(j + offsetY);
+          const sz = (i + j) % 2 === 0 ? 3 : 2;
+          ctx.fillRect(sx, sy, sz, sz);
         }
       }
     }
