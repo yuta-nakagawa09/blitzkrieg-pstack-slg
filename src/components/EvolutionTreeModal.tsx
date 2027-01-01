@@ -30,6 +30,7 @@ const CATEGORY_LABELS: Record<UnitSpec["category"], string> = {
   aa: "対空",
   fighter: "戦闘機",
   bomber: "爆撃機",
+  recon: "偵察",
   supply: "補給",
   naval: "海軍",
 };

@@ -3,12 +3,21 @@ import { getUnitSpec } from '@/data/units';
 import { getWeatherMoveCostDelta } from '@/engine/environment';
 import { getNeighbors, hexKey } from '@/engine/hex';
 import type { GameState, HexCoord, HexTile, MoveType, TerrainType, UnitInstance, WeatherType } from '@/engine/types';
+import { isUnitVisible } from '@/engine/visibility';
 
 export interface ReachableNode {
   col: number;
   row: number;
   cost: number;
   path: HexCoord[];
+}
+
+export interface MovementResolution {
+  destCol: number;
+  destRow: number;
+  fuelSpent: number;
+  ambushed: boolean;
+  ambushedBy: UnitInstance | null;
 }
 
 export function getMoveCost(
@@ -38,13 +47,17 @@ export function isInEnemyZoc(
   state: GameState,
   col: number,
   row: number,
-  unit: UnitInstance
+  unit: UnitInstance,
+  respectFog = false
 ): boolean {
   const spec = getUnitSpec(unit.specId);
   const neighbors = getNeighbors(col, row, state.width, state.height);
   for (const n of neighbors) {
     const other = getUnitAt(state, n.col, n.row);
     if (!other || other.faction === unit.faction) continue;
+    if (respectFog && state.fogOfWar && !isUnitVisible(state, other, unit.faction)) {
+      continue;
+    }
     const otherSpec = getUnitSpec(other.specId);
     if (otherSpec.domain === spec.domain) {
       return true;
@@ -96,7 +109,12 @@ export function computeReachableHexes(
       if (!Number.isFinite(stepCost)) continue;
 
       const occupant = getUnitAt(state, next.col, next.row);
-      if (occupant && occupant.faction !== unit.faction) continue;
+      const occupantVisibleEnemy = Boolean(
+        occupant &&
+          occupant.faction !== unit.faction &&
+          (!state.fogOfWar || isUnitVisible(state, occupant, unit.faction))
+      );
+      if (occupantVisibleEnemy) continue;
 
       const newCost = current.cost + stepCost;
       if (newCost > maxMove + 1e-6) continue;
@@ -109,11 +127,12 @@ export function computeReachableHexes(
       const nextPath = [...current.path, { col: next.col, row: next.row }];
       const node: ReachableNode = { col: next.col, row: next.row, cost: newCost, path: nextPath };
 
-      if (isInEnemyZoc(state, next.col, next.row, unit)) {
+      if (isInEnemyZoc(state, next.col, next.row, unit, true)) {
         stoppedByZoc.add(nextKey);
       }
 
-      if (!occupant) {
+      const occupantIsHiddenEnemy = Boolean(occupant && occupant.faction !== unit.faction);
+      if (!occupant || occupantIsHiddenEnemy) {
         results.set(nextKey, node);
       }
       queue.push(node);
@@ -121,6 +140,93 @@ export function computeReachableHexes(
   }
 
   return results;
+}
+
+export function resolveMovementPath(
+  state: GameState,
+  unit: UnitInstance,
+  toCol: number,
+  toRow: number
+): MovementResolution | null {
+  const reachable = computeReachableHexes(state, unit);
+  const node = reachable.get(hexKey(toCol, toRow));
+  if (!node) return null;
+
+  if (!state.fogOfWar) {
+    return {
+      destCol: toCol,
+      destRow: toRow,
+      fuelSpent: Math.ceil(node.cost),
+      ambushed: false,
+      ambushedBy: null,
+    };
+  }
+
+  const spec = getUnitSpec(unit.specId);
+  const preVisibleEnemyUids = new Set(
+    state.units
+      .filter((u) => u.faction !== unit.faction && isUnitVisible(state, u, unit.faction))
+      .map((u) => u.uid)
+  );
+
+  let costSoFar = 0;
+  let lastUnoccupiedIdx = 0;
+  let lastUnoccupiedCost = 0;
+
+  for (let i = 1; i < node.path.length; i++) {
+    const step = node.path[i];
+    if (!step) continue;
+    const tile = getTileAt(state, step.col, step.row);
+    if (!tile) break;
+
+    const occupant = getUnitAt(state, step.col, step.row);
+    if (occupant && occupant.faction !== unit.faction) {
+      const stop = node.path[lastUnoccupiedIdx] ?? { col: unit.col, row: unit.row };
+      return {
+        destCol: stop.col,
+        destRow: stop.row,
+        fuelSpent: Math.ceil(lastUnoccupiedCost),
+        ambushed: true,
+        ambushedBy: occupant,
+      };
+    }
+
+    const stepCost = getMoveCost(tile.terrain, spec.moveType, state.weather);
+    costSoFar += stepCost;
+    const canStopHere = !occupant || occupant.uid === unit.uid;
+    if (canStopHere) {
+      lastUnoccupiedIdx = i;
+      lastUnoccupiedCost = costSoFar;
+    }
+
+    if (i < node.path.length - 1 && canStopHere) {
+      const neighbors = getNeighbors(step.col, step.row, state.width, state.height);
+      const ambushEnemy = neighbors
+        .map((n) => getUnitAt(state, n.col, n.row))
+        .find((other) => {
+          if (!other || other.faction === unit.faction) return false;
+          if (preVisibleEnemyUids.has(other.uid)) return false;
+          return getUnitSpec(other.specId).domain === spec.domain;
+        });
+      if (ambushEnemy) {
+        return {
+          destCol: step.col,
+          destRow: step.row,
+          fuelSpent: Math.ceil(costSoFar),
+          ambushed: true,
+          ambushedBy: ambushEnemy,
+        };
+      }
+    }
+  }
+
+  return {
+    destCol: toCol,
+    destRow: toRow,
+    fuelSpent: Math.ceil(node.cost),
+    ambushed: false,
+    ambushedBy: null,
+  };
 }
 
 export const MAX_UNIT_HP = 10;
@@ -201,7 +307,13 @@ export function computeMergeableTargets(
       if (!Number.isFinite(stepCost)) continue;
 
       const occupant = getUnitAt(state, next.col, next.row);
-      if (occupant && occupant.faction !== unit.faction) continue;
+      if (
+        occupant &&
+        occupant.faction !== unit.faction &&
+        (!state.fogOfWar || isUnitVisible(state, occupant, unit.faction))
+      ) {
+        continue;
+      }
 
       const newCost = current.cost + stepCost;
       if (newCost > maxMove + 1e-6) continue;
@@ -214,7 +326,7 @@ export function computeMergeableTargets(
       const nextPath = [...current.path, { col: next.col, row: next.row }];
       const node: ReachableNode = { col: next.col, row: next.row, cost: newCost, path: nextPath };
 
-      if (isInEnemyZoc(state, next.col, next.row, unit)) {
+      if (isInEnemyZoc(state, next.col, next.row, unit, true)) {
         stoppedByZoc.add(nextKey);
       }
 

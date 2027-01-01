@@ -336,7 +336,7 @@ describe('combat, ranks, and evolution', () => {
     expect(evolveUnit(readySpit, readySpit.units[0]!.uid).units[0]!.specId).toBe('all_spitfire');
   });
 
-  it('renders EvolutionTreeModal with modal-top, all 23 units, chains, and weapon stats', async () => {
+  it('renders EvolutionTreeModal with modal-top, all 25 units, chains, and weapon stats', async () => {
     const React = await import('react');
     const { renderToStaticMarkup } = await import('react-dom/server');
     const { UNITS } = await import('@/data/units');
@@ -353,7 +353,7 @@ describe('combat, ranks, and evolution', () => {
       React.createElement(EvolutionTreeModal, { onClose: () => undefined })
     );
     expect(html).toContain('class="modal-backdrop modal-top"');
-    expect(html).toContain('兵器進化図鑑（全23種）');
+    expect(html).toContain('兵器進化図鑑（全25種）');
     for (const spec of Object.values(UNITS)) {
       expect(html).toContain(spec.name);
       for (const w of spec.weapons) {

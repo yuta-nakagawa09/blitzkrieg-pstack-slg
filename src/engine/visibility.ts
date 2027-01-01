@@ -1,7 +1,71 @@
 import { getUnitSpec } from '@/data/units';
 import { getEffectiveVisionRadius } from '@/engine/environment';
 import { hexDistance, hexKey } from '@/engine/hex';
-import type { Faction, GameState } from '@/engine/types';
+import type {
+  Faction,
+  GameState,
+  HexTile,
+  TerrainType,
+  TimeOfDay,
+  UnitInstance,
+  UnitSpec,
+  WeatherType,
+} from '@/engine/types';
+
+export const CONCEALING_TERRAINS: ReadonlySet<TerrainType> = new Set([
+  'forest',
+  'city',
+  'mountain',
+]);
+
+export function isConcealingTerrain(terrain: TerrainType): boolean {
+  return CONCEALING_TERRAINS.has(terrain);
+}
+
+export function isReconUnit(spec: UnitSpec): boolean {
+  return spec.category === 'recon';
+}
+
+export function getUnitVisionRadius(
+  spec: UnitSpec,
+  weather: WeatherType,
+  timeOfDay: TimeOfDay = 'day'
+): number {
+  return getEffectiveVisionRadius(spec.vision, weather, timeOfDay);
+}
+
+function findTile(state: GameState, col: number, row: number): HexTile | undefined {
+  if (col < 0 || col >= state.width || row < 0 || row >= state.height) {
+    return undefined;
+  }
+  return state.tiles[row * state.width + col];
+}
+
+export function isUnitConcealedTerrain(state: GameState, unit: UnitInstance): boolean {
+  const spec = getUnitSpec(unit.specId);
+  if (spec.domain !== 'land') return false;
+  const tile = findTile(state, unit.col, unit.row);
+  if (!tile) return false;
+  return isConcealingTerrain(tile.terrain);
+}
+
+export function canObserverDetectUnit(
+  state: GameState,
+  observer: UnitInstance,
+  target: UnitInstance
+): boolean {
+  const obsSpec = getUnitSpec(observer.specId);
+  const radius = getUnitVisionRadius(obsSpec, state.weather, state.timeOfDay);
+  const dist = hexDistance(
+    { col: observer.col, row: observer.row },
+    { col: target.col, row: target.row }
+  );
+  if (dist > radius) return false;
+  if (isUnitConcealedTerrain(state, target)) {
+    return isReconUnit(obsSpec) || dist <= 2;
+  }
+  return true;
+}
 
 export function computeVisibleHexes(state: GameState, faction: Faction): Set<string> {
   const visible = new Set<string>();
@@ -9,7 +73,7 @@ export function computeVisibleHexes(state: GameState, faction: Faction): Set<str
   for (const unit of state.units) {
     if (unit.faction !== faction) continue;
     const spec = getUnitSpec(unit.specId);
-    const radius = getEffectiveVisionRadius(spec.vision, state.weather, state.timeOfDay);
+    const radius = getUnitVisionRadius(spec, state.weather, state.timeOfDay);
     for (let row = 0; row < state.height; row++) {
       for (let col = 0; col < state.width; col++) {
         if (hexDistance({ col: unit.col, row: unit.row }, { col, row }) <= radius) {
@@ -41,6 +105,40 @@ export function computeVisibleHexes(state: GameState, faction: Faction): Set<str
   return visible;
 }
 
+export function isUnitVisible(
+  state: GameState,
+  unit: UnitInstance,
+  viewerFaction: Faction
+): boolean {
+  if (!state.fogOfWar || unit.faction === viewerFaction) {
+    return true;
+  }
+
+  for (const observer of state.units) {
+    if (observer.faction !== viewerFaction) continue;
+    if (canObserverDetectUnit(state, observer, unit)) {
+      return true;
+    }
+  }
+
+  const baseRadius = state.timeOfDay === 'night' ? 1 : 2;
+  for (const tile of state.tiles) {
+    if (tile.owner !== viewerFaction) continue;
+    if (
+      tile.terrain === 'city' ||
+      tile.terrain === 'factory' ||
+      tile.terrain === 'airport' ||
+      tile.terrain === 'hq'
+    ) {
+      if (hexDistance({ col: tile.col, row: tile.row }, { col: unit.col, row: unit.row }) <= baseRadius) {
+        return true;
+      }
+    }
+  }
+
+  return false;
+}
+
 export function isUnitVisibleTo(
   state: GameState,
   unitFaction: Faction,
@@ -50,6 +148,12 @@ export function isUnitVisibleTo(
 ): boolean {
   if (!state.fogOfWar || unitFaction === viewerFaction) {
     return true;
+  }
+  const unit = state.units.find(
+    (u) => u.faction === unitFaction && u.col === col && u.row === row
+  );
+  if (unit) {
+    return isUnitVisible(state, unit, viewerFaction);
   }
   const visible = computeVisibleHexes(state, viewerFaction);
   return visible.has(hexKey(col, row));

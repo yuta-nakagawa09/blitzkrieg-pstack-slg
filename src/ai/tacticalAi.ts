@@ -5,6 +5,7 @@ import { canCaptureTile, canEvolveUnit, canProduceAtTile, getResuppliableNeighbo
 import { getNeighbors, hexDistance, hexKey } from '@/engine/hex';
 import { computeReachableHexes, getTileAt, getUnitAt } from '@/engine/movement';
 import type { Faction, GameState, HexCoord, HexTile, UnitInstance } from '@/engine/types';
+import { isUnitVisible } from '@/engine/visibility';
 
 export type AiAction =
   | { type: 'move_and_attack'; uid: string; moveTo?: HexCoord; targetUid: string }
@@ -46,6 +47,7 @@ function findNearestObjective(state: GameState, unit: UnitInstance, faction: Fac
   if (!bestCoord) {
     for (const other of state.units) {
       if (other.faction !== enemy) continue;
+      if (state.fogOfWar && !isUnitVisible(state, other, faction)) continue;
       const dist = hexDistance({ col: unit.col, row: unit.row }, { col: other.col, row: other.row });
       if (dist < bestScore) {
         bestScore = dist;
@@ -303,6 +305,8 @@ function planProduction(state: GameState, faction: Faction): AiAction | null {
   const isAllies = faction === 'allies';
   const infId = isAllies ? 'all_inf' : 'ger_inf';
   const aaId = isAllies ? 'all_aa' : 'ger_flak';
+  const reconId = isAllies ? 'all_daimler' : 'ger_sdkfz222';
+  const reconCount = friendlyUnits.filter((u) => getUnitSpec(u.specId).category === 'recon').length;
   const lightTankId = isAllies ? 'all_r35' : 'ger_pz2';
   const medTankId = isAllies ? 'all_s35' : 'ger_pz3';
   const artId = isAllies ? 'all_art' : 'ger_art';
@@ -316,7 +320,8 @@ function planProduction(state: GameState, faction: Faction): AiAction | null {
       const canBuy = (id: string) => options.some((o) => o.id === id && o.cost <= funds);
 
       let chosen: string | null = null;
-      if (infCount < 2 && canBuy(infId)) chosen = infId;
+      if (state.fogOfWar && reconCount === 0 && canBuy(reconId)) chosen = reconId;
+      else if (infCount < 2 && canBuy(infId)) chosen = infId;
       else if (enemyAirCount > 0 && friendlyAaCount < 2 && canBuy(aaId)) chosen = aaId;
       else if (canBuy(medTankId) && friendlyUnits.length >= 5) chosen = medTankId;
       else if (canBuy(artId) && friendlyUnits.filter((u) => getUnitSpec(u.specId).category === 'artillery').length < 2)
@@ -357,7 +362,19 @@ export function planNextAiAction(state: GameState): AiAction {
       const sa = getUnitSpec(a.specId);
       const sb = getUnitSpec(b.specId);
       const prio = (c: string) =>
-        c === 'artillery' ? 0 : c === 'fighter' ? 1 : c === 'bomber' ? 2 : c === 'aa' ? 3 : c === 'armor' ? 4 : 5;
+        c === 'recon'
+          ? 0
+          : c === 'artillery'
+          ? 1
+          : c === 'fighter'
+          ? 2
+          : c === 'bomber'
+          ? 3
+          : c === 'aa'
+          ? 4
+          : c === 'armor'
+          ? 5
+          : 6;
       return prio(sa.category) - prio(sb.category) || hexKey(a.col, a.row).localeCompare(hexKey(b.col, b.row));
     });
 

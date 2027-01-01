@@ -1,9 +1,9 @@
 import { getTerrainSpec } from '@/data/terrains';
 import { getUnitSpec } from '@/data/units';
 import { getEnvironmentAttackModifier } from '@/engine/environment';
-import { hexDistance, hexKey } from '@/engine/hex';
+import { hexDistance } from '@/engine/hex';
 import { getTileAt } from '@/engine/movement';
-import { computeVisibleHexes } from '@/engine/visibility';
+import { isUnitVisible } from '@/engine/visibility';
 import type {
   ArmorClass,
   CombatForecast,
@@ -89,10 +89,9 @@ export function getAttackableTargets(
   movedThisTurn: boolean
 ): UnitInstance[] {
   if (unit.hasActed) return [];
-  const visible = state.fogOfWar ? computeVisibleHexes(state, unit.faction) : null;
   return state.units.filter((other) => {
     if (other.faction === unit.faction) return false;
-    if (visible && !visible.has(hexKey(other.col, other.row))) return false;
+    if (state.fogOfWar && !isUnitVisible(state, other, unit.faction)) return false;
     return canAttackTarget(state, unit, other, movedThisTurn);
   });
 }

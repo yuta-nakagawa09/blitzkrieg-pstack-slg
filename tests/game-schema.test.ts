@@ -9,7 +9,7 @@ describe('validateGameData structural invariants', () => {
     const summary = validateGameData();
     expect(summary.status).toBe('ok');
     expect(summary.terrainsCount).toBe(10);
-    expect(summary.unitSpecsCount).toBe(23);
+    expect(summary.unitSpecsCount).toBe(25);
     expect(summary.scenariosCount).toBe(4);
     expect(summary.totalUnitsPlaced).toBe(17 + 19 + 19 + 20);
   });
