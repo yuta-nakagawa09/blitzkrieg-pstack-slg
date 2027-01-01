@@ -9,6 +9,7 @@ export type UnitCategory =
   | 'aa'
   | 'fighter'
   | 'bomber'
+  | 'recon'
   | 'supply'
   | 'naval';
 

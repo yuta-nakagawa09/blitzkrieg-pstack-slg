@@ -19,6 +19,7 @@ const unitCategorySchema = z.enum([
   'aa',
   'fighter',
   'bomber',
+  'recon',
   'supply',
   'naval',
 ]);

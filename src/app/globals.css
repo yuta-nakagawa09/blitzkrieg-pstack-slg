@@ -764,6 +764,17 @@ body {
   padding: 1px 6px;
 }
 
+.recon-tag {
+  display: inline-flex;
+  align-items: center;
+  background: #143638;
+  border: 1px solid #4fd1c5;
+  color: #b2f5ea;
+  font-size: 10px;
+  font-weight: 800;
+  padding: 1px 6px;
+}
+
 .no-move-fire-tag {
   display: inline-flex;
   align-items: center;
