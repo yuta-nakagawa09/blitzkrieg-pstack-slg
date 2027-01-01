@@ -1,7 +1,7 @@
 import { getTerrainSpec } from '@/data/terrains';
 import { getUnitSpec } from '@/data/units';
 import { canUnitFireAfterMove, getAttackableTargets, resolveCombat } from '@/engine/combat';
-import { getNeighbors, hexKey } from '@/engine/hex';
+import { getNeighbors, hexDistance, hexKey } from '@/engine/hex';
 import {
   computeMergeableTargets,
   computeReachableHexes,
@@ -15,6 +15,7 @@ import type {
   Faction,
   GameResult,
   GameState,
+  HexCoord,
   HexTile,
   LogEntry,
   ScenarioDef,
@@ -429,6 +430,52 @@ export function attackUnit(
 
   const result = evaluateGameResult(resolved.nextState);
   let nextLog = appendLog(state.log, state.turn, attacker.faction, logText, 'combat');
+
+  const postAttacker = resolved.nextState.units.find((u) => u.uid === attacker.uid);
+  if (postAttacker && atkSpec.weapons.length > 0) {
+    const hadAnyBefore = atkSpec.weapons.some((w, i) => w.maxAmmo > 0 && (attacker.ammo[i] ?? 0) > 0);
+    const hasAnyAfter = atkSpec.weapons.some((w, i) => w.maxAmmo > 0 && (postAttacker.ammo[i] ?? 0) > 0);
+    if (hadAnyBefore && !hasAnyAfter) {
+      nextLog = appendLog(
+        nextLog,
+        state.turn,
+        attacker.faction,
+        `${atkSpec.shortName}が弾切れ！補給が必要です`,
+        'alert'
+      );
+    } else {
+      const depletedWeapon = atkSpec.weapons.find(
+        (w, i) => w.maxAmmo > 0 && (attacker.ammo[i] ?? 0) > 0 && (postAttacker.ammo[i] ?? 0) <= 0
+      );
+      if (depletedWeapon) {
+        nextLog = appendLog(
+          nextLog,
+          state.turn,
+          attacker.faction,
+          `${atkSpec.shortName}の${depletedWeapon.name}が弾切れ`,
+          'alert'
+        );
+      }
+    }
+  }
+
+  if (r.countered) {
+    const postDefender = resolved.nextState.units.find((u) => u.uid === defender.uid);
+    if (postDefender && defSpec.weapons.length > 0) {
+      const hadAnyBefore = defSpec.weapons.some((w, i) => w.maxAmmo > 0 && (defender.ammo[i] ?? 0) > 0);
+      const hasAnyAfter = defSpec.weapons.some((w, i) => w.maxAmmo > 0 && (postDefender.ammo[i] ?? 0) > 0);
+      if (hadAnyBefore && !hasAnyAfter) {
+        nextLog = appendLog(
+          nextLog,
+          state.turn,
+          defender.faction,
+          `${defSpec.shortName}が弾切れ！補給が必要です`,
+          'alert'
+        );
+      }
+    }
+  }
+
   if (result === 'major_victory') {
     nextLog = appendLog(nextLog, state.turn, 'germany', '電撃大勝利！予定ターン内で作戦完了！', 'alert');
   } else if (result === 'victory') {
@@ -555,6 +602,118 @@ export function captureTile(state: GameState, uid: string): GameState {
     };
   }
   return nextState;
+}
+
+export interface AirReturnStatus {
+  nearestAirport: HexCoord | null;
+  distance: number | null;
+  requiredFuel: number | null;
+  onFriendlyAirport: boolean;
+  warning: boolean;
+  critical: boolean;
+}
+
+export function getAirReturnStatus(
+  state: GameState,
+  unit: UnitInstance
+): AirReturnStatus | null {
+  const spec = getUnitSpec(unit.specId);
+  if (spec.domain !== 'air') return null;
+
+  const tile = getTileAt(state, unit.col, unit.row);
+  const onFriendlyAirport = Boolean(tile && tile.owner === unit.faction && tile.terrain === 'airport');
+  if (onFriendlyAirport) {
+    return {
+      nearestAirport: { col: unit.col, row: unit.row },
+      distance: 0,
+      requiredFuel: 0,
+      onFriendlyAirport: true,
+      warning: false,
+      critical: false,
+    };
+  }
+
+  let nearestAirport: HexCoord | null = null;
+  let minDistance = Infinity;
+  for (const t of state.tiles) {
+    if (t.owner !== unit.faction || t.terrain !== 'airport') continue;
+    const d = hexDistance({ col: unit.col, row: unit.row }, { col: t.col, row: t.row });
+    if (d < minDistance) {
+      minDistance = d;
+      nearestAirport = { col: t.col, row: t.row };
+    }
+  }
+
+  if (!nearestAirport || !Number.isFinite(minDistance)) {
+    return {
+      nearestAirport: null,
+      distance: null,
+      requiredFuel: null,
+      onFriendlyAirport: false,
+      warning: true,
+      critical: true,
+    };
+  }
+
+  const turnsToReturn = Math.ceil(minDistance / Math.max(1, spec.movePoints));
+  const requiredFuel = minDistance + turnsToReturn;
+  const critical = unit.fuel < requiredFuel;
+  const warning =
+    critical ||
+    unit.fuel <= requiredFuel + 2 ||
+    unit.fuel <= Math.ceil(spec.maxFuel * 0.25);
+
+  return {
+    nearestAirport,
+    distance: minDistance,
+    requiredFuel,
+    onFriendlyAirport: false,
+    warning,
+    critical,
+  };
+}
+
+export interface UnitLogisticsStatus {
+  fuelLow: boolean;
+  fuelEmpty: boolean;
+  ammoOut: boolean;
+  ammoLow: boolean;
+  emptyWeaponCount: number;
+  airReturn: AirReturnStatus | null;
+}
+
+export function getUnitLogisticsStatus(
+  state: GameState,
+  unit: UnitInstance
+): UnitLogisticsStatus {
+  const spec = getUnitSpec(unit.specId);
+  const airReturn = getAirReturnStatus(state, unit);
+  const fuelEmpty = unit.fuel <= 0;
+  const fuelLow = airReturn
+    ? airReturn.warning
+    : unit.fuel <= Math.ceil(spec.maxFuel * 0.25);
+
+  let emptyWeaponCount = 0;
+  let ammoOut = false;
+  let ammoLow = false;
+  if (spec.weapons.length > 0) {
+    emptyWeaponCount = spec.weapons.filter(
+      (w, i) => w.maxAmmo > 0 && (unit.ammo[i] ?? 0) <= 0
+    ).length;
+    ammoOut = emptyWeaponCount === spec.weapons.length;
+    ammoLow =
+      !ammoOut &&
+      spec.weapons.some((w, i) => w.maxAmmo > 0 && (unit.ammo[i] ?? 0) <= 1);
+  }
+
+  return {
+    fuelLow,
+    fuelEmpty,
+    ammoOut,
+    ammoLow,
+    emptyWeaponCount,
+    airReturn,
+  };
 }
 
 export function getResuppliableNeighbors(state: GameState, unit: UnitInstance): UnitInstance[] {
@@ -874,6 +1033,89 @@ export function endTurn(state: GameState, rngFn: () => number = Math.random): Ga
       hasMoved: false,
       hasActed: false,
     });
+  }
+
+  // Turn-start automatic adjacent resupply for friendly land units (supply trucks remain unacted)
+  const unitIdxByKey = new Map<string, number>();
+  nextUnits.forEach((u, idx) => {
+    unitIdxByKey.set(hexKey(u.col, u.row), idx);
+  });
+  const autoResuppliedUids = new Set<string>();
+  for (const u of nextUnits) {
+    if (u.faction !== nextFaction) continue;
+    const spec = getUnitSpec(u.specId);
+    if (!spec.canResupply) continue;
+    const neighbors = getNeighbors(u.col, u.row, state.width, state.height);
+    for (const n of neighbors) {
+      const targetIdx = unitIdxByKey.get(hexKey(n.col, n.row));
+      if (targetIdx === undefined) continue;
+      const target = nextUnits[targetIdx];
+      if (!target || target.faction !== nextFaction) continue;
+      const targetSpec = getUnitSpec(target.specId);
+      if (targetSpec.domain !== 'land') continue;
+      const needsFuel = target.fuel < targetSpec.maxFuel;
+      const needsAmmo = targetSpec.weapons.some((w, i) => (target.ammo[i] ?? 0) < w.maxAmmo);
+      if (!needsFuel && !needsAmmo) continue;
+      nextUnits[targetIdx] = {
+        ...target,
+        fuel: targetSpec.maxFuel,
+        ammo: targetSpec.weapons.map((w) => w.maxAmmo),
+      };
+      autoResuppliedUids.add(target.uid);
+    }
+  }
+  if (autoResuppliedUids.size > 0) {
+    log = appendLog(
+      log,
+      nextTurn,
+      nextFaction,
+      `補給車がターン開始時に隣接${autoResuppliedUids.size}部隊の燃料・弾薬を自動補給`,
+      'supply'
+    );
+  }
+
+  const logisticsState: GameState = {
+    ...state,
+    turn: nextTurn,
+    activeFaction: nextFaction,
+    weather,
+    tiles: nextTiles,
+    units: nextUnits,
+  };
+  for (const u of nextUnits) {
+    if (u.faction !== nextFaction) continue;
+    const spec = getUnitSpec(u.specId);
+    const logistics = getUnitLogisticsStatus(logisticsState, u);
+    if (logistics.airReturn?.critical) {
+      log = appendLog(
+        log,
+        nextTurn,
+        nextFaction,
+        `${spec.shortName}が帰還限界！（残燃料${u.fuel}${
+          logistics.airReturn.requiredFuel !== null
+            ? ` / 帰還目安${logistics.airReturn.requiredFuel}`
+            : ' / 自軍空港なし'
+        }）`,
+        'alert'
+      );
+    } else if (logistics.airReturn?.warning) {
+      log = appendLog(
+        log,
+        nextTurn,
+        nextFaction,
+        `${spec.shortName}が航続警戒（残燃料${u.fuel} / 帰還目安${logistics.airReturn.requiredFuel}）`,
+        'alert'
+      );
+    }
+    if (logistics.ammoOut) {
+      log = appendLog(
+        log,
+        nextTurn,
+        nextFaction,
+        `${spec.shortName}が弾切れ状態！補給が必要です`,
+        'alert'
+      );
+    }
   }
 
   const nextState: GameState = {

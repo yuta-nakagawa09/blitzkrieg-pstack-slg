@@ -786,6 +786,84 @@ body {
   padding: 1px 6px;
 }
 
+.fuel-crit-tag {
+  display: inline-flex;
+  align-items: center;
+  background: #7f1d1d;
+  border: 1px solid #f87171;
+  color: #fee2e2;
+  font-size: 10px;
+  font-weight: 800;
+  padding: 1px 6px;
+}
+
+.ammo-out-tag {
+  display: inline-flex;
+  align-items: center;
+  background: #7c2d12;
+  border: 1px solid #fb923c;
+  color: #ffedd5;
+  font-size: 10px;
+  font-weight: 800;
+  padding: 1px 6px;
+}
+
+.ammo-low-tag {
+  display: inline-flex;
+  align-items: center;
+  background: #4a3514;
+  border: 1px solid #f59e0b;
+  color: #fef3c7;
+  font-size: 10px;
+  font-weight: 800;
+  padding: 1px 6px;
+}
+
+.bar-fill.fuel.low {
+  background: #ef476f;
+}
+
+.air-return-note {
+  font-size: 10px;
+  color: #cdd6d0;
+  background: #1b2421;
+  border: 1px solid #3c4d46;
+  padding: 3px 6px;
+  margin: -2px 0 5px;
+}
+
+.air-return-note.warning {
+  color: #ffe4e6;
+  background: #4a1924;
+  border-color: #f06584;
+}
+
+.air-return-note.critical {
+  color: #fee2e2;
+  background: #7f1d1d;
+  border-color: #f87171;
+  font-weight: 800;
+}
+
+.weapon-item.ammo-empty {
+  color: #fed7aa;
+}
+
+.weapon-item.ammo-low {
+  color: #fde68a;
+}
+
+.weapon-ammo-badge {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 0 4px;
+  font-size: 9px;
+  font-weight: 800;
+  background: #7c2d12;
+  border: 1px solid #fb923c;
+  color: #ffedd5;
+}
+
 .merge-preview-card {
   border-color: #34d399;
   background: #142a22;
