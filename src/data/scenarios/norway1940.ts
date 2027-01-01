@@ -55,7 +55,7 @@ export const SCENARIO_NORWAY: ScenarioDef = {
     { col: 14, row: 10, owner: 'allies' },
   ],
   units: [
-    // Germany (11)
+    // Germany (15)
     { specId: 'ger_dd', col: 6, row: 6 },
     { specId: 'ger_ca', col: 5, row: 7 },
     { specId: 'ger_bb', col: 5, row: 5 },
@@ -67,6 +67,10 @@ export const SCENARIO_NORWAY: ScenarioDef = {
     { specId: 'ger_inf', col: 12, row: 1 },
     { specId: 'ger_pz3', col: 12, row: 2 },
     { specId: 'ger_art', col: 11, row: 0 },
+    { specId: 'ger_ju52', col: 0, row: 7 },
+    { specId: 'ger_sdkfz251', col: 1, row: 8 },
+    { specId: 'ger_inf', col: 2, row: 7 },
+    { specId: 'ger_transport_ship', col: 3, row: 7 },
     // Allies (12)
     { specId: 'all_dd', col: 9, row: 7 },
     { specId: 'all_ca', col: 9, row: 8 },

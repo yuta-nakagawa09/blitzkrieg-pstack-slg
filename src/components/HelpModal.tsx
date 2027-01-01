@@ -65,6 +65,9 @@ export function HelpModal({ onClose }: HelpModalProps) {
                 <strong>海軍作戦</strong>：<strong>戦艦</strong>は射程 <code>2〜4</code> の艦砲射撃が可能（移動後攻撃不可）。<strong>潜水艦</strong>は隠密潜航で通常索敵からは隣接時のみ発見され、<strong>駆逐艦</strong>は距離 <code>2</code> まで対潜探知できます。
               </li>
               <li>
+                <strong>輸送・揚陸・空挺降下</strong>：歩兵や砲兵を <strong>Sd.Kfz.251</strong>・<strong>輸送船</strong>（沿岸/港湾）・<strong>Ju 52輸送機</strong>（自軍空港）へ <strong>「搭載」</strong> して高速移動し、隣接マスへ <strong>「降車／揚陸／空挺降下」</strong> できます。輸送機が撃破・燃料切れ墜落すると搭載部隊も喪失します。
+              </li>
+              <li>
                 <strong>進化</strong>：規定 XP を貯めた II号/III号戦車を自軍工場で待機させると「機種転換（進化）」で上位戦車へ昇格できます。
               </li>
             </ul>

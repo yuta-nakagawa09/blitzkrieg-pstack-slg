@@ -30,6 +30,7 @@ import {
   getWeatherLabel,
 } from "@/engine/environment";
 import {
+  airdropUnit,
   attackUnit,
   canEvolveUnit,
   canProduceAtTile,
@@ -39,25 +40,32 @@ import {
   endTurn,
   evolveUnit,
   finalizePendingMove,
+  getAirdropHexes,
   getCapturePreview,
+  getCargoUnits,
   getFactionIncome,
   getMergePreview,
   getResuppliableNeighbors,
+  getUnloadableHexes,
   isHomeProductionFacility,
+  loadUnit,
   MAX_UNIT_HP,
   mergeUnits,
   moveUnit,
   produceUnit,
   resupplyAdjacent,
   undoLastMove,
+  unloadUnit,
   waitUnit,
 } from "@/engine/gameState";
 import { hexDistance, hexKey } from "@/engine/hex";
 import {
+  computeLoadableTransports,
   computeMergeableTargets,
   computeReachableHexes,
   getTileAt,
   getUnitAt,
+  type LoadTargetNode,
   type MergeTargetNode,
 } from "@/engine/movement";
 import type { CombatResult, GameState, HexCoord, ScenarioDef, UnitInstance } from "@/engine/types";
@@ -97,6 +105,7 @@ export function BlitzkriegGame() {
   const [evolutionModalOpen, setEvolutionModalOpen] = useState(false);
   const [state, setState] = useState<GameState>(() => createScenarioState(SCENARIO_1, false));
   const [selectedUnitUid, setSelectedUnitUid] = useState<string | null>(null);
+  const [unloadCargoUid, setUnloadCargoUid] = useState<string | null>(null);
   const [selectedFacility, setSelectedFacility] = useState<HexCoord | null>(null);
   const [hoveredHex, setHoveredHex] = useState<HexCoord | null>(null);
   const [produceModalOpen, setProduceModalOpen] = useState(false);
@@ -117,19 +126,27 @@ export function BlitzkriegGame() {
   const hoveredHexRef = useRef<HexCoord | null>(null);
   const viewStateRef = useRef<{
     selectedUnitUid: string | null;
+    unloadCargoUid: string | null;
     hoveredHex: HexCoord | null;
     reachable: ReturnType<typeof computeReachableHexes>;
     attackableUids: Set<string>;
     mergeableUids: Set<string>;
+    loadableTransportUids: Set<string>;
+    unloadTargetKeys: Set<string>;
+    unloadModeLabel: "降車" | "揚陸" | "降下";
     selectedFacility: HexCoord | null;
     capturableReachableKeys: Set<string>;
     canCaptureSelectedTile: boolean;
   }>({
     selectedUnitUid: null,
+    unloadCargoUid: null,
     hoveredHex: null,
     reachable: new Map(),
     attackableUids: new Set(),
     mergeableUids: new Set(),
+    loadableTransportUids: new Set(),
+    unloadTargetKeys: new Set(),
+    unloadModeLabel: "降車",
     selectedFacility: null,
     capturableReachableKeys: new Set(),
     canCaptureSelectedTile: false,
@@ -203,6 +220,64 @@ export function BlitzkriegGame() {
     );
   }, [mergeableTargets, selectedUnit]);
 
+  const loadableTransports = useMemo((): Map<string, LoadTargetNode> => {
+    if (!selectedUnit || selectedUnit.faction !== "germany" || state.activeFaction !== "germany" || aiBusy) {
+      return new Map<string, LoadTargetNode>();
+    }
+    return computeLoadableTransports(state, selectedUnit);
+  }, [aiBusy, selectedUnit, state]);
+
+  const loadableTransportUids = useMemo(
+    () => new Set(loadableTransports.keys()),
+    [loadableTransports]
+  );
+
+  const adjacentLoadableTransports = useMemo(() => {
+    if (!selectedUnit) return [];
+    return Array.from(loadableTransports.values()).filter(
+      (n) =>
+        hexDistance(
+          { col: selectedUnit.col, row: selectedUnit.row },
+          { col: n.transport.col, row: n.transport.row }
+        ) === 1
+    );
+  }, [loadableTransports, selectedUnit]);
+
+  const selectedCargoUnits = useMemo(
+    () => (selectedUnit ? getCargoUnits(state, selectedUnit.uid) : []),
+    [selectedUnit, state]
+  );
+
+  const unloadModeInfo = useMemo((): {
+    keys: Set<string>;
+    label: "降車" | "揚陸" | "降下";
+    isAirdrop: boolean;
+  } => {
+    if (!selectedUnit || !unloadCargoUid || aiBusy || state.activeFaction !== "germany") {
+      return { keys: new Set(), label: "降車", isAirdrop: false };
+    }
+    const spec = getUnitSpec(selectedUnit.specId);
+    const normalHexes = getUnloadableHexes(state, selectedUnit, unloadCargoUid);
+    if (normalHexes.length > 0) {
+      return {
+        keys: new Set(normalHexes.map((h) => hexKey(h.col, h.row))),
+        label: spec.domain === "sea" ? "揚陸" : "降車",
+        isAirdrop: false,
+      };
+    }
+    if (spec.canAirdrop) {
+      const dropHexes = getAirdropHexes(state, selectedUnit, unloadCargoUid);
+      if (dropHexes.length > 0) {
+        return {
+          keys: new Set(dropHexes.map((h) => hexKey(h.col, h.row))),
+          label: "降下",
+          isAirdrop: true,
+        };
+      }
+    }
+    return { keys: new Set(), label: "降車", isAirdrop: false };
+  }, [aiBusy, selectedUnit, state, unloadCargoUid]);
+
   const hoveredUnit: UnitInstance | null = useMemo(() => {
     if (!hoveredHex) return null;
     const u = getUnitAt(state, hoveredHex.col, hoveredHex.row);
@@ -224,15 +299,31 @@ export function BlitzkriegGame() {
   useEffect(() => {
     viewStateRef.current = {
       selectedUnitUid,
+      unloadCargoUid,
       hoveredHex,
       reachable,
       attackableUids,
       mergeableUids,
+      loadableTransportUids,
+      unloadTargetKeys: unloadModeInfo.keys,
+      unloadModeLabel: unloadModeInfo.label,
       selectedFacility,
       capturableReachableKeys,
       canCaptureSelectedTile: capturePreview !== null,
     };
-  }, [attackableUids, capturableReachableKeys, capturePreview, hoveredHex, mergeableUids, reachable, selectedFacility, selectedUnitUid]);
+  }, [
+    attackableUids,
+    capturableReachableKeys,
+    capturePreview,
+    hoveredHex,
+    loadableTransportUids,
+    mergeableUids,
+    reachable,
+    selectedFacility,
+    selectedUnitUid,
+    unloadCargoUid,
+    unloadModeInfo,
+  ]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -290,6 +381,7 @@ export function BlitzkriegGame() {
     let cur = initialState;
     setAiBusy(true);
     setSelectedUnitUid(null);
+    setUnloadCargoUid(null);
     setSelectedFacility(null);
     setProduceModalOpen(false);
 
@@ -318,6 +410,17 @@ export function BlitzkriegGame() {
         cur = evolveUnit(cur, action.uid);
         stateRef.current = cur;
         setState(cur);
+        await sleep(220);
+        continue;
+      }
+
+      if (action.type === "unload") {
+        cur = action.airdrop
+          ? airdropUnit(cur, action.uid, action.cargoUid, action.to.col, action.to.row)
+          : unloadUnit(cur, action.uid, action.cargoUid, action.to.col, action.to.row);
+        stateRef.current = cur;
+        setState(cur);
+        sfx.move();
         await sleep(220);
         continue;
       }
@@ -425,6 +528,34 @@ export function BlitzkriegGame() {
       const sel = viewStateRef.current.selectedUnitUid
         ? cur.units.find((u) => u.uid === viewStateRef.current.selectedUnitUid) ?? null
         : null;
+      const activeUnloadCargoUid = viewStateRef.current.unloadCargoUid;
+
+      if (
+        sel &&
+        activeUnloadCargoUid &&
+        viewStateRef.current.unloadTargetKeys.has(hexKey(coord.col, coord.row))
+      ) {
+        const isDrop = viewStateRef.current.unloadModeLabel === "降下";
+        const next = isDrop
+          ? airdropUnit(cur, sel.uid, activeUnloadCargoUid, coord.col, coord.row)
+          : unloadUnit(cur, sel.uid, activeUnloadCargoUid, coord.col, coord.row);
+        if (next !== cur) {
+          stateRef.current = next;
+          setState(next);
+          setUnloadCargoUid(null);
+          const updatedSel = next.units.find((u) => u.uid === sel.uid);
+          if (
+            !updatedSel ||
+            updatedSel.hasActed ||
+            (updatedSel.cargoUids?.length ?? 0) === 0
+          ) {
+            setSelectedUnitUid(null);
+          }
+          setSelectedFacility(null);
+          sfx.move();
+          return;
+        }
+      }
 
       if (
         sel &&
@@ -436,6 +567,7 @@ export function BlitzkriegGame() {
         if (res) {
           stateRef.current = res.nextState;
           setState(res.nextState);
+          setUnloadCargoUid(null);
           setSelectedUnitUid(res.nextState.units.some((u) => u.uid === sel.uid) ? sel.uid : null);
           setSelectedFacility(null);
           await playCutscene(res.result);
@@ -444,10 +576,24 @@ export function BlitzkriegGame() {
         return;
       }
 
+      if (sel && clickedUnit && viewStateRef.current.loadableTransportUids.has(clickedUnit.uid)) {
+        const next = loadUnit(cur, sel.uid, clickedUnit.uid);
+        if (next !== cur) {
+          stateRef.current = next;
+          setState(next);
+          setUnloadCargoUid(null);
+          setSelectedUnitUid(clickedUnit.uid);
+          setSelectedFacility(null);
+          sfx.capture();
+          return;
+        }
+      }
+
       if (sel && !clickedVisibleUnit && viewStateRef.current.reachable.has(`${coord.col},${coord.row}`)) {
         const next = moveUnit(cur, sel.uid, coord.col, coord.row);
         stateRef.current = next;
         setState(next);
+        setUnloadCargoUid(null);
         const wasAmbushed =
           next.log[0] !== cur.log[0] && Boolean(next.log[0]?.text.includes("遭遇・待ち伏せ"));
         if (wasAmbushed) sfx.cannon();
@@ -461,6 +607,7 @@ export function BlitzkriegGame() {
         if (next !== cur) {
           stateRef.current = next;
           setState(next);
+          setUnloadCargoUid(null);
           setSelectedUnitUid(clickedUnit.uid);
           setSelectedFacility(null);
           sfx.capture();
@@ -476,6 +623,7 @@ export function BlitzkriegGame() {
             setState(committed);
           }
         }
+        setUnloadCargoUid(null);
         setSelectedUnitUid(clickedUnit.uid);
         setSelectedFacility(null);
         sfx.select();
@@ -489,6 +637,7 @@ export function BlitzkriegGame() {
       }
 
       if (!clickedUnit && clickedTile && canProduceAtTile(cur, clickedTile, "germany")) {
+        setUnloadCargoUid(null);
         setSelectedUnitUid(null);
         setSelectedFacility({ col: clickedTile.col, row: clickedTile.row });
         setProduceModalOpen(true);
@@ -502,6 +651,7 @@ export function BlitzkriegGame() {
         clickedTile.owner === "germany" &&
         getTerrainSpec(clickedTile.terrain).producesDomain !== null
       ) {
+        setUnloadCargoUid(null);
         setSelectedUnitUid(null);
         setSelectedFacility({ col: clickedTile.col, row: clickedTile.row });
         setProduceModalOpen(false);
@@ -509,6 +659,7 @@ export function BlitzkriegGame() {
         return;
       }
 
+      setUnloadCargoUid(null);
       setSelectedUnitUid(null);
       setSelectedFacility(null);
     },
@@ -517,6 +668,11 @@ export function BlitzkriegGame() {
 
   const handleCancelOrUndo = useCallback(() => {
     if (aiBusy) return;
+    if (unloadCargoUid !== null) {
+      setUnloadCargoUid(null);
+      sfx.cursor();
+      return;
+    }
     const cur = stateRef.current;
     if (cur.undoMove && cur.activeFaction === "germany") {
       const uid = cur.undoMove.uid;
@@ -534,7 +690,7 @@ export function BlitzkriegGame() {
       setProduceModalOpen(false);
       sfx.cursor();
     }
-  }, [aiBusy, produceModalOpen, selectedFacility, selectedUnitUid]);
+  }, [aiBusy, produceModalOpen, selectedFacility, selectedUnitUid, unloadCargoUid]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -984,6 +1140,57 @@ export function BlitzkriegGame() {
                         : `占領（残${capturePreview.currentProgress}→${capturePreview.nextProgress}）`}
                     </button>
                   ) : null}
+                  {adjacentLoadableTransports.map((node) => {
+                    const tSpec = getUnitSpec(node.transport.specId);
+                    return (
+                      <button
+                        key={node.transport.uid}
+                        type="button"
+                        className="cmd-btn transport-btn"
+                        onClick={() => {
+                          const next = loadUnit(stateRef.current, selectedUnit.uid, node.transport.uid);
+                          if (next !== stateRef.current) {
+                            stateRef.current = next;
+                            setState(next);
+                            setUnloadCargoUid(null);
+                            setSelectedUnitUid(node.transport.uid);
+                            setSelectedFacility(null);
+                            sfx.capture();
+                          }
+                        }}
+                      >
+                        搭載（{tSpec.shortName}）
+                      </button>
+                    );
+                  })}
+                  {selectedCargoUnits.map((cargo) => {
+                    const tSpec = getUnitSpec(selectedUnit.specId);
+                    const cSpec = getUnitSpec(cargo.specId);
+                    const normalHexes = getUnloadableHexes(state, selectedUnit, cargo.uid);
+                    const dropHexes =
+                      normalHexes.length === 0 && tSpec.canAirdrop
+                        ? getAirdropHexes(state, selectedUnit, cargo.uid)
+                        : [];
+                    if (normalHexes.length === 0 && dropHexes.length === 0) return null;
+                    const label =
+                      normalHexes.length > 0
+                        ? `${tSpec.domain === "sea" ? "揚陸" : "降車"}（${cSpec.shortName}）`
+                        : `空挺降下（${cSpec.shortName}）`;
+                    const isActive = unloadCargoUid === cargo.uid;
+                    return (
+                      <button
+                        key={cargo.uid}
+                        type="button"
+                        className={`cmd-btn transport-btn ${isActive ? "active" : ""}`}
+                        onClick={() => {
+                          setUnloadCargoUid(isActive ? null : cargo.uid);
+                          sfx.cursor();
+                        }}
+                      >
+                        {isActive ? `${label} 取消` : label}
+                      </button>
+                    );
+                  })}
                   {adjacentMergeTargets.map((node) => {
                     const afterHp = Math.min(MAX_UNIT_HP, node.target.hp + selectedUnit.hp);
                     return (
@@ -996,6 +1203,7 @@ export function BlitzkriegGame() {
                           if (next !== stateRef.current) {
                             stateRef.current = next;
                             setState(next);
+                            setUnloadCargoUid(null);
                             setSelectedUnitUid(node.target.uid);
                             setSelectedFacility(null);
                             sfx.capture();
@@ -1015,6 +1223,7 @@ export function BlitzkriegGame() {
                         stateRef.current = next;
                         setState(next);
                         sfx.capture();
+                        setUnloadCargoUid(null);
                         setSelectedUnitUid(null);
                       }}
                     >
@@ -1042,6 +1251,7 @@ export function BlitzkriegGame() {
                       const next = waitUnit(stateRef.current, selectedUnit.uid);
                       stateRef.current = next;
                       setState(next);
+                      setUnloadCargoUid(null);
                       setSelectedUnitUid(null);
                       sfx.cursor();
                     }}

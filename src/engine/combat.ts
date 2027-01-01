@@ -88,9 +88,9 @@ export function getAttackableTargets(
   unit: UnitInstance,
   movedThisTurn: boolean
 ): UnitInstance[] {
-  if (unit.hasActed) return [];
+  if (unit.hasActed || unit.carriedBy) return [];
   return state.units.filter((other) => {
-    if (other.faction === unit.faction) return false;
+    if (other.faction === unit.faction || other.carriedBy) return false;
     if (state.fogOfWar && !isUnitVisible(state, other, unit.faction)) return false;
     return canAttackTarget(state, unit, other, movedThisTurn);
   });
@@ -288,8 +288,19 @@ export function resolveCombat(
   const attackerNewRank = getUnitRank(attackerNewXp);
   const defenderNewRank = getUnitRank(defenderNewXp);
 
+  const destroyedUids = new Set<string>();
+  if (defenderDestroyed) destroyedUids.add(defender.uid);
+  if (attackerDestroyed) destroyedUids.add(attacker.uid);
+
+  let attackerCargoLost = 0;
+  let defenderCargoLost = 0;
   const nextUnits: UnitInstance[] = [];
   for (const u of state.units) {
+    if (u.carriedBy && destroyedUids.has(u.carriedBy)) {
+      if (u.carriedBy === defender.uid) defenderCargoLost += 1;
+      else if (u.carriedBy === attacker.uid) attackerCargoLost += 1;
+      continue;
+    }
     if (u.uid === attacker.uid) {
       if (attackerDestroyed) continue;
       const nextAmmo = [...u.ammo];
@@ -324,12 +335,12 @@ export function resolveCombat(
     unitsProduced: { ...state.stats.unitsProduced },
   };
   if (defenderDestroyed) {
-    nextStats.unitsDestroyed[attacker.faction] += 1;
-    nextStats.unitsLost[defender.faction] += 1;
+    nextStats.unitsDestroyed[attacker.faction] += 1 + defenderCargoLost;
+    nextStats.unitsLost[defender.faction] += 1 + defenderCargoLost;
   }
   if (attackerDestroyed) {
-    nextStats.unitsDestroyed[defender.faction] += 1;
-    nextStats.unitsLost[attacker.faction] += 1;
+    nextStats.unitsDestroyed[defender.faction] += 1 + attackerCargoLost;
+    nextStats.unitsLost[attacker.faction] += 1 + attackerCargoLost;
   }
 
   const result: CombatResult = {
@@ -361,6 +372,8 @@ export function resolveCombat(
     attackerTerrain: atkTerrain,
     defenderTerrain: defTerrain,
     distance: dist,
+    attackerCargoLost,
+    defenderCargoLost,
   };
 
   const nextState: GameState = {

@@ -9,9 +9,9 @@ describe('validateGameData structural invariants', () => {
     const summary = validateGameData();
     expect(summary.status).toBe('ok');
     expect(summary.terrainsCount).toBe(14);
-    expect(summary.unitSpecsCount).toBe(35);
+    expect(summary.unitSpecsCount).toBe(41);
     expect(summary.scenariosCount).toBe(5);
-    expect(summary.totalUnitsPlaced).toBe(17 + 19 + 19 + 20 + 23);
+    expect(summary.totalUnitsPlaced).toBe(17 + 19 + 19 + 20 + 27);
   });
 
   it('rejects overlapping unit placements', () => {

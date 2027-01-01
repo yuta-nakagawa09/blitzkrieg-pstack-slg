@@ -63,6 +63,10 @@ export function UnitInfoCard({
         {spec.isStealth ? <span className="stealth-tag">隠密潜航</span> : null}
         {spec.canDetectStealth ? <span className="asw-tag">対潜探知(2)</span> : null}
         {spec.canResupplyAir ? <span className="carrier-tag">洋上航空補給</span> : null}
+        {(spec.transportCapacity ?? 0) > 0 ? (
+          <span className="transport-tag">輸送(定員{spec.transportCapacity})</span>
+        ) : null}
+        {spec.canAirdrop ? <span className="airdrop-tag">空挺降下可</span> : null}
         {showNoMoveFireTag ? <span className="no-move-fire-tag">移動後攻撃不可</span> : null}
         {airReturn?.critical ? (
           <span className="fuel-crit-tag">
@@ -124,6 +128,35 @@ export function UnitInfoCard({
         </div>
         <span>{unit.xp}</span>
       </div>
+      {(spec.transportCapacity ?? 0) > 0 ? (() => {
+        const cargoUnits = state.units.filter((u) => u.carriedBy === unit.uid);
+        return (
+          <div className="cargo-box">
+            <div className="cargo-title">
+              搭載部隊 ({cargoUnits.length}/{spec.transportCapacity})
+            </div>
+            {cargoUnits.length > 0 ? (
+              cargoUnits.map((c) => {
+                const cSpec = getUnitSpec(c.specId);
+                return (
+                  <div key={c.uid} className="cargo-item">
+                    <span>{cSpec.name}</span>
+                    <span>戦力 {c.hp}/10</span>
+                  </div>
+                );
+              })
+            ) : (
+              <div className="unit-sub">
+                {spec.domain === "air"
+                  ? "空（自軍空港上で歩兵を搭載可）"
+                  : spec.domain === "sea"
+                  ? "空（沿岸・港湾で陸上部隊を搭載可）"
+                  : "空（歩兵・砲兵を隣接/移動で搭載可）"}
+              </div>
+            )}
+          </div>
+        );
+      })() : null}
       <div className="weapon-table">
         {spec.weapons.length > 0 ? (
           spec.weapons.map((w, idx) => {
@@ -144,6 +177,10 @@ export function UnitInfoCard({
               </div>
             );
           })
+        ) : (spec.transportCapacity ?? 0) > 0 ? (
+          <div className="unit-sub">
+            非武装輸送艦（最大{spec.transportCapacity}部隊を搭載・沿岸揚陸可）
+          </div>
         ) : (
           <div className="unit-sub">非武装（ターン開始時に隣接陸軍を自動補給／手動補給可）</div>
         )}

@@ -89,7 +89,7 @@ export function computeVisibleHexes(state: GameState, faction: Faction): Set<str
   const visible = new Set<string>();
 
   for (const unit of state.units) {
-    if (unit.faction !== faction) continue;
+    if (unit.faction !== faction || unit.carriedBy) continue;
     const spec = getUnitSpec(unit.specId);
     const radius = getUnitVisionRadius(spec, state.weather, state.timeOfDay);
     for (let row = 0; row < state.height; row++) {
@@ -129,12 +129,15 @@ export function isUnitVisible(
   unit: UnitInstance,
   viewerFaction: Faction
 ): boolean {
+  if (unit.carriedBy) {
+    return false;
+  }
   if (!state.fogOfWar || unit.faction === viewerFaction) {
     return true;
   }
 
   for (const observer of state.units) {
-    if (observer.faction !== viewerFaction) continue;
+    if (observer.faction !== viewerFaction || observer.carriedBy) continue;
     if (canObserverDetectUnit(state, observer, unit)) {
       return true;
     }
@@ -171,7 +174,7 @@ export function isUnitVisibleTo(
     return true;
   }
   const unit = state.units.find(
-    (u) => u.faction === unitFaction && u.col === col && u.row === row
+    (u) => !u.carriedBy && u.faction === unitFaction && u.col === col && u.row === row
   );
   if (unit) {
     return isUnitVisible(state, unit, viewerFaction);
