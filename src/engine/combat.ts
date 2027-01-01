@@ -1,5 +1,6 @@
 import { getTerrainSpec } from '@/data/terrains';
 import { getUnitSpec } from '@/data/units';
+import { getEnvironmentAttackModifier } from '@/engine/environment';
 import { hexDistance } from '@/engine/hex';
 import { getTileAt } from '@/engine/movement';
 import { isUnitVisible } from '@/engine/visibility';
@@ -7,6 +8,7 @@ import type {
   ArmorClass,
   CombatForecast,
   CombatResult,
+  Domain,
   GameState,
   UnitInstance,
   UnitSpec,
@@ -98,15 +100,17 @@ function computeRawDamage(
   weaponPower: number,
   unitHp: number,
   unitXp: number,
-  attackerDomain: string,
-  defenderDomain: string,
+  attackerDomain: Domain,
+  defenderDomain: Domain,
+  isIndirectWeapon: boolean,
   defenderTerrainDef: number,
   weather: GameState['weather'],
+  timeOfDay: GameState['timeOfDay'],
   variance = 1.0
 ): number {
   const rank = getUnitRank(unitXp);
-  const weatherMod = weather === 'rain' && attackerDomain === 'air' ? 0.85 : 1.0;
-  const rawOffense = weaponPower * (unitHp / 10) * (1 + rank * 0.1) * weatherMod * variance;
+  const envMod = getEnvironmentAttackModifier(attackerDomain, isIndirectWeapon, weather, timeOfDay);
+  const rawOffense = weaponPower * (unitHp / 10) * (1 + rank * 0.1) * envMod * variance;
   const effectiveDef = defenderDomain === 'air' ? 0 : defenderTerrainDef;
   const defenseFactor = 1 - effectiveDef;
   const scaled = (rawOffense * defenseFactor) / 10;
@@ -141,8 +145,10 @@ export function forecastCombat(
     attacker.xp,
     atkSpec.domain,
     defSpec.domain,
+    atkWeapon.maxRange > 1,
     defDef,
     state.weather,
+    state.timeOfDay,
     1.0
   );
   const expectedAttackerDmg = Math.min(defender.hp, rawAtkDmg);
@@ -166,8 +172,10 @@ export function forecastCombat(
         defender.xp,
         defSpec.domain,
         atkSpec.domain,
+        defWeapon.maxRange > 1,
         atkDef,
         state.weather,
+        state.timeOfDay,
         1.0
       );
       expectedDefenderDmg = Math.min(attacker.hp, rawDefDmg);
@@ -224,8 +232,10 @@ export function resolveCombat(
       attacker.xp,
       atkSpec.domain,
       defSpec.domain,
+      atkWeapon.maxRange > 1,
       defDef,
       state.weather,
+      state.timeOfDay,
       atkVar
     )
   );
@@ -256,8 +266,10 @@ export function resolveCombat(
           defender.xp,
           defSpec.domain,
           atkSpec.domain,
+          defWeapon.maxRange > 1,
           atkDef,
           state.weather,
+          state.timeOfDay,
           defVar
         )
       );

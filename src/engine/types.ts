@@ -25,7 +25,8 @@ export type TerrainType =
   | 'airport'
   | 'hq';
 
-export type WeatherType = 'clear' | 'cloudy' | 'rain';
+export type WeatherType = 'clear' | 'cloudy' | 'rain' | 'snow';
+export type TimeOfDay = 'day' | 'dusk' | 'night';
 
 export interface HexCoord {
   col: number;
@@ -168,6 +169,7 @@ export interface GameState {
   majorVictoryTurn: number;
   activeFaction: Faction;
   weather: WeatherType;
+  timeOfDay: TimeOfDay;
   fogOfWar: boolean;
   width: number;
   height: number;
@@ -209,6 +211,7 @@ export interface ScenarioDef {
   maxTurns: number;
   majorVictoryTurn: number;
   initialWeather: WeatherType;
+  initialTimeOfDay?: TimeOfDay;
   initialFunds: Record<Faction, number>;
   defaultTerrain: TerrainType;
   tileRows: string[];

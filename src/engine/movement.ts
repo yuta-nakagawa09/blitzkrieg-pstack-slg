@@ -1,5 +1,6 @@
 import { getTerrainSpec } from '@/data/terrains';
 import { getUnitSpec } from '@/data/units';
+import { getWeatherMoveCostDelta } from '@/engine/environment';
 import { getNeighbors, hexKey } from '@/engine/hex';
 import type { GameState, HexCoord, HexTile, MoveType, TerrainType, UnitInstance, WeatherType } from '@/engine/types';
 import { isUnitVisible } from '@/engine/visibility';
@@ -28,10 +29,7 @@ export function getMoveCost(
   if (!Number.isFinite(base)) {
     return Infinity;
   }
-  if (weather === 'rain' && moveType === 'wheeled' && (terrain === 'plain' || terrain === 'forest')) {
-    return base + 0.5;
-  }
-  return base;
+  return base + getWeatherMoveCostDelta(terrain, moveType, weather);
 }
 
 export function getTileAt(state: GameState, col: number, row: number): HexTile | undefined {

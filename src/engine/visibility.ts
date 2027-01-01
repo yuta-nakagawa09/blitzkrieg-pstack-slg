@@ -1,10 +1,12 @@
 import { getUnitSpec } from '@/data/units';
+import { getEffectiveVisionRadius } from '@/engine/environment';
 import { hexDistance, hexKey } from '@/engine/hex';
 import type {
   Faction,
   GameState,
   HexTile,
   TerrainType,
+  TimeOfDay,
   UnitInstance,
   UnitSpec,
   WeatherType,
@@ -24,9 +26,12 @@ export function isReconUnit(spec: UnitSpec): boolean {
   return spec.category === 'recon';
 }
 
-export function getUnitVisionRadius(spec: UnitSpec, weather: WeatherType): number {
-  const rainPenalty = weather === 'rain' ? 1 : 0;
-  return Math.max(2, spec.vision - rainPenalty);
+export function getUnitVisionRadius(
+  spec: UnitSpec,
+  weather: WeatherType,
+  timeOfDay: TimeOfDay = 'day'
+): number {
+  return getEffectiveVisionRadius(spec.vision, weather, timeOfDay);
 }
 
 function findTile(state: GameState, col: number, row: number): HexTile | undefined {
@@ -50,7 +55,7 @@ export function canObserverDetectUnit(
   target: UnitInstance
 ): boolean {
   const obsSpec = getUnitSpec(observer.specId);
-  const radius = getUnitVisionRadius(obsSpec, state.weather);
+  const radius = getUnitVisionRadius(obsSpec, state.weather, state.timeOfDay);
   const dist = hexDistance(
     { col: observer.col, row: observer.row },
     { col: target.col, row: target.row }
@@ -68,7 +73,7 @@ export function computeVisibleHexes(state: GameState, faction: Faction): Set<str
   for (const unit of state.units) {
     if (unit.faction !== faction) continue;
     const spec = getUnitSpec(unit.specId);
-    const radius = getUnitVisionRadius(spec, state.weather);
+    const radius = getUnitVisionRadius(spec, state.weather, state.timeOfDay);
     for (let row = 0; row < state.height; row++) {
       for (let col = 0; col < state.width; col++) {
         if (hexDistance({ col: unit.col, row: unit.row }, { col, row }) <= radius) {
@@ -78,6 +83,7 @@ export function computeVisibleHexes(state: GameState, faction: Faction): Set<str
     }
   }
 
+  const baseRadius = state.timeOfDay === 'night' ? 1 : 2;
   for (const tile of state.tiles) {
     if (tile.owner !== faction) continue;
     if (
@@ -88,7 +94,7 @@ export function computeVisibleHexes(state: GameState, faction: Faction): Set<str
     ) {
       for (let row = 0; row < state.height; row++) {
         for (let col = 0; col < state.width; col++) {
-          if (hexDistance({ col: tile.col, row: tile.row }, { col, row }) <= 2) {
+          if (hexDistance({ col: tile.col, row: tile.row }, { col, row }) <= baseRadius) {
             visible.add(hexKey(col, row));
           }
         }
@@ -115,6 +121,7 @@ export function isUnitVisible(
     }
   }
 
+  const baseRadius = state.timeOfDay === 'night' ? 1 : 2;
   for (const tile of state.tiles) {
     if (tile.owner !== viewerFaction) continue;
     if (
@@ -123,7 +130,7 @@ export function isUnitVisible(
       tile.terrain === 'airport' ||
       tile.terrain === 'hq'
     ) {
-      if (hexDistance({ col: tile.col, row: tile.row }, { col: unit.col, row: unit.row }) <= 2) {
+      if (hexDistance({ col: tile.col, row: tile.row }, { col: unit.col, row: unit.row }) <= baseRadius) {
         return true;
       }
     }

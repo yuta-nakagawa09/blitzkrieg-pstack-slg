@@ -35,7 +35,8 @@ const terrainTypeSchema = z.enum([
   'airport',
   'hq',
 ]);
-const weatherSchema = z.enum(['clear', 'cloudy', 'rain']);
+const weatherSchema = z.enum(['clear', 'cloudy', 'rain', 'snow']);
+export const timeOfDaySchema = z.enum(['day', 'dusk', 'night']);
 
 const moveCostValueSchema = z.union([z.number().positive(), z.literal(Infinity)]);
 
@@ -123,6 +124,7 @@ export const scenarioDefSchema = z.object({
   maxTurns: z.number().int().min(1).max(100),
   majorVictoryTurn: z.number().int().min(1).max(100),
   initialWeather: weatherSchema,
+  initialTimeOfDay: timeOfDaySchema.optional(),
   initialFunds: z.object({
     germany: z.number().int().min(0),
     allies: z.number().int().min(0),

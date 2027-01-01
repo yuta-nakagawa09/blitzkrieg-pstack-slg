@@ -24,6 +24,12 @@ import {
 } from "@/engine/campaign";
 import { canAttackTarget, forecastCombat, getAttackableTargets, isLongRangeUnit } from "@/engine/combat";
 import {
+  getEnvironmentAttackModifier,
+  getEnvironmentEffectSummary,
+  getTimeOfDayLabel,
+  getWeatherLabel,
+} from "@/engine/environment";
+import {
   attackUnit,
   canEvolveUnit,
   canProduceAtTile,
@@ -58,12 +64,6 @@ import type { CombatResult, GameState, HexCoord, ScenarioDef, UnitInstance } fro
 import { isUnitVisible, isUnitVisibleTo } from "@/engine/visibility";
 import { resolveModalVisibility } from "@/lib/modal-visibility";
 import { MapCanvasRenderer } from "@/render/mapCanvas";
-
-function weatherLabel(w: GameState["weather"]): string {
-  if (w === "clear") return "晴天";
-  if (w === "cloudy") return "曇天";
-  return "雨天";
-}
 
 function animSpeedLabel(speed: AnimSpeed): string {
   if (speed === "normal") return "通常";
@@ -767,7 +767,18 @@ export function BlitzkriegGame() {
             <strong>{unactedStats.unacted}</strong>
             <span className="lbl">/{unactedStats.total}</span>
           </span>
-          <span className="stat-chip">{weatherLabel(state.weather)}</span>
+          <span
+            className={`stat-chip weather-chip ${state.weather}`}
+            title={getEnvironmentEffectSummary(state.weather, state.timeOfDay)}
+          >
+            {getWeatherLabel(state.weather)}
+          </span>
+          <span
+            className={`stat-chip time-chip ${state.timeOfDay}`}
+            title={getEnvironmentEffectSummary(state.weather, state.timeOfDay)}
+          >
+            {getTimeOfDayLabel(state.timeOfDay)}
+          </span>
           <span className="stat-chip">
             <span className="lbl">資金</span>
             <strong>{state.funds.germany}</strong>
@@ -1135,6 +1146,14 @@ export function BlitzkriegGame() {
             const atk = state.units.find((u) => u.uid === forecast.attackerUid);
             const def = state.units.find((u) => u.uid === forecast.defenderUid);
             if (!atk || !def) return null;
+            const atkSpec = getUnitSpec(atk.specId);
+            const atkWeapon = atkSpec.weapons[forecast.attackerWeaponIndex];
+            const envMod = getEnvironmentAttackModifier(
+              atkSpec.domain,
+              Boolean(atkWeapon && atkWeapon.maxRange > 1),
+              state.weather,
+              state.timeOfDay
+            );
             return (
               <div className="card panel-box forecast-card">
                 <div className="card-title">
@@ -1143,7 +1162,7 @@ export function BlitzkriegGame() {
                 </div>
                 <div className="forecast-grid">
                   <div>
-                    <div className="fc-sub">{getUnitSpec(atk.specId).shortName}</div>
+                    <div className="fc-sub">{atkSpec.shortName}</div>
                     <div className="fc-num dmg">-{forecast.expectedDefenderDmg}</div>
                     <div className="fc-sub">残 {forecast.attackerSurvivesHp}</div>
                   </div>
@@ -1157,6 +1176,11 @@ export function BlitzkriegGame() {
                 <div className="fc-sub fc-meta">
                   {forecast.attackerWeaponName} / 敵地形防御 {Math.round(forecast.defenderTerrainDef * 100)}%
                 </div>
+                {envMod < 1 ? (
+                  <div className="fc-env-note">
+                    環境補正: 攻撃力 {Math.round(envMod * 100)}%（{getWeatherLabel(state.weather)}・{getTimeOfDayLabel(state.timeOfDay)}）
+                  </div>
+                ) : null}
               </div>
             );
           })() : null}

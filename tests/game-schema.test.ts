@@ -88,4 +88,28 @@ describe('validateGameData structural invariants', () => {
       /long-range units \(maxRange > 1\) must have canMoveAndFire: false/
     );
   });
+
+  it('accepts snow weather and initialTimeOfDay, and rejects invalid environment values', () => {
+    const snowNightScenario = {
+      ...SCENARIO_1,
+      id: 'snow_night_test',
+      initialWeather: 'snow' as const,
+      initialTimeOfDay: 'night' as const,
+    };
+    expect(validateGameData(TERRAINS, UNITS, [snowNightScenario]).status).toBe('ok');
+
+    const badWeatherScenario = {
+      ...SCENARIO_1,
+      id: 'bad_weather',
+      initialWeather: 'typhoon' as unknown as typeof SCENARIO_1.initialWeather,
+    };
+    expect(() => validateGameData(TERRAINS, UNITS, [badWeatherScenario])).toThrow(/initialWeather/);
+
+    const badTimeScenario = {
+      ...SCENARIO_1,
+      id: 'bad_time',
+      initialTimeOfDay: 'midnight' as unknown as 'day',
+    };
+    expect(() => validateGameData(TERRAINS, UNITS, [badTimeScenario])).toThrow(/initialTimeOfDay/);
+  });
 });

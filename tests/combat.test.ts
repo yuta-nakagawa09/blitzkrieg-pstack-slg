@@ -142,6 +142,119 @@ describe('combat, ranks, and evolution', () => {
     expect(evolved.funds.germany).toBe(750);
   });
 
+  it('applies weather and day/dusk/night modifiers consistently across forecast, combat, vision, and turn cycle', async () => {
+    const { getEnvironmentAttackModifier, getTimeOfDayForTurn, nextWeather } = await import(
+      '@/engine/environment'
+    );
+    const { endTurn } = await import('@/engine/gameState');
+    const { computeVisibleHexes } = await import('@/engine/visibility');
+    const { hexKey } = await import('@/engine/hex');
+
+    // Pure modifier checks
+    expect(getEnvironmentAttackModifier('air', false, 'rain', 'day')).toBe(0.85);
+    expect(getEnvironmentAttackModifier('air', false, 'snow', 'day')).toBe(0.7);
+    expect(getEnvironmentAttackModifier('air', false, 'clear', 'dusk')).toBe(0.9);
+    expect(getEnvironmentAttackModifier('air', false, 'clear', 'night')).toBe(0.75);
+    expect(getEnvironmentAttackModifier('land', true, 'clear', 'dusk')).toBe(0.9);
+    expect(getEnvironmentAttackModifier('land', true, 'clear', 'night')).toBe(0.8);
+    expect(getEnvironmentAttackModifier('land', true, 'snow', 'day')).toBe(0.9);
+    expect(getEnvironmentAttackModifier('land', false, 'clear', 'night')).toBe(0.9);
+
+    // Air strike damage drops in snow and night, matching forecastCombat & resolveCombat
+    const airBase = createScenarioState(
+      makeScenario(
+        [
+          { specId: 'ger_ju87', col: 1, row: 1 },
+          { specId: 'all_inf', col: 2, row: 1 },
+        ],
+        ['....', '....', '....']
+      )
+    );
+    const airSnowNight = { ...airBase, weather: 'snow' as const, timeOfDay: 'night' as const };
+    const fcClear = forecastCombat(airBase, airBase.units[0]!, airBase.units[1]!)!;
+    const fcSnowNight = forecastCombat(airSnowNight, airSnowNight.units[0]!, airSnowNight.units[1]!)!;
+    expect(fcSnowNight.expectedAttackerDmg).toBeLessThan(fcClear.expectedAttackerDmg);
+    const resSnowNight = resolveCombat(airSnowNight, airSnowNight.units[0]!, airSnowNight.units[1]!, () => 0.5)!;
+    expect(resSnowNight.result.attackerDamageDealt).toBe(fcSnowNight.expectedAttackerDmg);
+
+    // Artillery damage drops at dusk/night/snow
+    const artBase = createScenarioState(
+      makeScenario(
+        [
+          { specId: 'ger_art', col: 0, row: 1 },
+          { specId: 'all_inf', col: 2, row: 1 },
+        ],
+        ['....', '....', '....']
+      )
+    );
+    const artNightSnow = { ...artBase, weather: 'snow' as const, timeOfDay: 'night' as const };
+    const fcArtClear = forecastCombat(artBase, artBase.units[0]!, artBase.units[1]!)!;
+    const fcArtNightSnow = forecastCombat(artNightSnow, artNightSnow.units[0]!, artNightSnow.units[1]!)!;
+    expect(fcArtNightSnow.expectedAttackerDmg).toBeLessThan(fcArtClear.expectedAttackerDmg);
+
+    // Vision shrinks in snow and night (ger_pz2 base vision=4 -> clear/day=4, snow/day=3, clear/night=3, snow/night=2)
+    const visBase = createScenarioState(
+      makeScenario([{ specId: 'ger_pz2', col: 0, row: 1 }], ['......', '......', '......'])
+    );
+    expect(computeVisibleHexes(visBase, 'germany').has(hexKey(4, 1))).toBe(true);
+    expect(computeVisibleHexes({ ...visBase, weather: 'snow' }, 'germany').has(hexKey(4, 1))).toBe(false);
+    expect(computeVisibleHexes({ ...visBase, weather: 'snow' }, 'germany').has(hexKey(3, 1))).toBe(true);
+    expect(computeVisibleHexes({ ...visBase, timeOfDay: 'night' }, 'germany').has(hexKey(4, 1))).toBe(false);
+    expect(
+      computeVisibleHexes({ ...visBase, weather: 'snow', timeOfDay: 'night' }, 'germany').has(hexKey(3, 1))
+    ).toBe(false);
+    expect(
+      computeVisibleHexes({ ...visBase, weather: 'snow', timeOfDay: 'night' }, 'germany').has(hexKey(2, 1))
+    ).toBe(true);
+
+    // Weather transitions include snow
+    expect(nextWeather('clear', 0.99)).toBe('snow');
+    expect(nextWeather('snow', 0.7)).toBe('snow');
+    expect(nextWeather('snow', 0.1)).toBe('cloudy');
+
+    // Time-of-day cycle: T1 day -> T2 day -> T3 dusk -> T4 night -> T5 day
+    expect(getTimeOfDayForTurn(1)).toBe('day');
+    expect(getTimeOfDayForTurn(2)).toBe('day');
+    expect(getTimeOfDayForTurn(3)).toBe('dusk');
+    expect(getTimeOfDayForTurn(4)).toBe('night');
+    expect(getTimeOfDayForTurn(5)).toBe('day');
+
+    let cycleGs = createScenarioState(
+      makeScenario(
+        [
+          { specId: 'ger_inf', col: 0, row: 0 },
+          { specId: 'all_inf', col: 2, row: 0 },
+        ],
+        ['H.H', '...', '...'],
+        [
+          { col: 0, row: 0, owner: 'germany' },
+          { col: 2, row: 0, owner: 'allies' },
+        ]
+      )
+    );
+    expect(cycleGs.timeOfDay).toBe('day');
+    // T1 -> T2
+    cycleGs = endTurn(endTurn(cycleGs, () => 0.1), () => 0.1);
+    expect(cycleGs.turn).toBe(2);
+    expect(cycleGs.timeOfDay).toBe('day');
+    // T2 -> T3 (dusk)
+    cycleGs = endTurn(endTurn(cycleGs, () => 0.1), () => 0.1);
+    expect(cycleGs.turn).toBe(3);
+    expect(cycleGs.timeOfDay).toBe('dusk');
+    expect(cycleGs.log.some((e) => e.text.includes('時間帯が「夕」に移行'))).toBe(true);
+    // T3 -> T4 (night + snow weather)
+    cycleGs = endTurn(endTurn(cycleGs, () => 0.99), () => 0.99);
+    expect(cycleGs.turn).toBe(4);
+    expect(cycleGs.timeOfDay).toBe('night');
+    expect(cycleGs.weather).toBe('snow');
+    expect(cycleGs.log.some((e) => e.text.includes('時間帯が「夜」に移行'))).toBe(true);
+    expect(cycleGs.log.some((e) => e.text.includes('天候が「雪天(積雪)」に変化'))).toBe(true);
+    // T4 -> T5 (day)
+    cycleGs = endTurn(endTurn(cycleGs, () => 0.1), () => 0.1);
+    expect(cycleGs.turn).toBe(5);
+    expect(cycleGs.timeOfDay).toBe('day');
+  });
+
   it('supports full multi-stage tank and air evolution chains with domain-matched facilities', () => {
     // Germany tank chain: ger_pz2 -> ger_pz3 -> ger_pz4 -> ger_panther -> ger_tiger
     let gs = createScenarioState(
