@@ -344,6 +344,22 @@ export function BlitzkriegGame() {
         continue;
       }
 
+      if (action.type === "move_and_resupply") {
+        if (action.moveTo) {
+          cur = moveUnit(cur, action.uid, action.moveTo.col, action.moveTo.row);
+          stateRef.current = cur;
+          setState(cur);
+          sfx.move();
+          await sleep(180);
+        }
+        cur = resupplyAdjacent(cur, action.uid);
+        stateRef.current = cur;
+        setState(cur);
+        sfx.capture();
+        await sleep(200);
+        continue;
+      }
+
       if (action.type === "move_and_attack") {
         if (action.moveTo) {
           cur = moveUnit(cur, action.uid, action.moveTo.col, action.moveTo.row);

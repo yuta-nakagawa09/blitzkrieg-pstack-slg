@@ -2,7 +2,7 @@
 
 import { getUnitSpec } from "@/data/units";
 import { canUnitFireAfterMove, getRankName, isLongRangeUnit } from "@/engine/combat";
-import { canEvolveUnit } from "@/engine/gameState";
+import { canEvolveUnit, getUnitLogisticsStatus } from "@/engine/gameState";
 import type { GameState, UnitInstance } from "@/engine/types";
 import { getUnitSpriteDataUrl } from "@/render/sprites";
 
@@ -27,7 +27,8 @@ export function UnitInfoCard({
   const evolveTarget = spec.evolveTo ? getUnitSpec(spec.evolveTo) : null;
   const showNoMoveFireTag =
     spec.weapons.length > 0 && (isLongRangeUnit(spec) || !canUnitFireAfterMove(spec));
-  const airFuelLow = spec.domain === "air" && unit.fuel <= Math.ceil(spec.maxFuel * 0.3);
+  const logistics = getUnitLogisticsStatus(state, unit);
+  const airReturn = logistics.airReturn;
 
   return (
     <div className={`card panel-box ${variant === "hovered" ? "hovered-unit-card" : ""}`}>
@@ -57,7 +58,22 @@ export function UnitInfoCard({
         ) : null}
         {spec.canCapture ? <span className="capture-capable-tag">拠点占領可</span> : null}
         {showNoMoveFireTag ? <span className="no-move-fire-tag">移動後攻撃不可</span> : null}
-        {airFuelLow ? <span className="fuel-warn-tag">燃料警戒</span> : null}
+        {airReturn?.critical ? (
+          <span className="fuel-crit-tag">
+            {airReturn.nearestAirport ? "帰還限界！" : "帰還空港なし"}
+          </span>
+        ) : airReturn?.warning ? (
+          <span className="fuel-warn-tag">航続警戒</span>
+        ) : logistics.fuelEmpty ? (
+          <span className="fuel-crit-tag">燃料切れ</span>
+        ) : logistics.fuelLow ? (
+          <span className="fuel-warn-tag">燃料低下</span>
+        ) : null}
+        {logistics.ammoOut ? (
+          <span className="ammo-out-tag">弾切れ</span>
+        ) : logistics.ammoLow ? (
+          <span className="ammo-low-tag">残弾低下</span>
+        ) : null}
       </div>
       <div className="bar-row">
         <span className="bar-lbl">戦力</span>
@@ -69,12 +85,28 @@ export function UnitInfoCard({
       <div className="bar-row">
         <span className="bar-lbl">燃料</span>
         <div className="bar-track">
-          <div className="bar-fill fuel" style={{ width: `${fuelPct}%` }} />
+          <div
+            className={`bar-fill fuel ${logistics.fuelLow || logistics.fuelEmpty ? "low" : ""}`}
+            style={{ width: `${fuelPct}%` }}
+          />
         </div>
         <span>
           {unit.fuel}/{spec.maxFuel}
         </span>
       </div>
+      {airReturn ? (
+        <div
+          className={`air-return-note ${
+            airReturn.critical ? "critical" : airReturn.warning ? "warning" : ""
+          }`}
+        >
+          {airReturn.onFriendlyAirport
+            ? "最寄り空港: 駐機中（ターン開始時に自動補給）"
+            : airReturn.nearestAirport
+            ? `最寄り自軍空港: ${airReturn.distance}ヘックス / 帰還目安 燃料${airReturn.requiredFuel}（残${unit.fuel}）`
+            : `最寄り自軍空港: なし（空港占領が必要 / 残燃料${unit.fuel}）`}
+        </div>
+      ) : null}
       <div className="bar-row">
         <span className="bar-lbl">経験</span>
         <div className="bar-track">
@@ -84,21 +116,26 @@ export function UnitInfoCard({
       </div>
       <div className="weapon-table">
         {spec.weapons.length > 0 ? (
-          spec.weapons.map((w, idx) => (
-            <div key={w.id}>
-              <div className="weapon-item">
-                <strong>{w.name}</strong>
-                <span>
-                  射程{w.minRange}-{w.maxRange} / 弾{unit.ammo[idx] ?? 0}/{w.maxAmmo}
-                </span>
+          spec.weapons.map((w, idx) => {
+            const curAmmo = unit.ammo[idx] ?? 0;
+            const ammoClass = curAmmo <= 0 ? "ammo-empty" : curAmmo === 1 ? "ammo-low" : "";
+            return (
+              <div key={w.id}>
+                <div className={`weapon-item ${ammoClass}`}>
+                  <strong>{w.name}</strong>
+                  <span>
+                    射程{w.minRange}-{w.maxRange} / 弾{curAmmo}/{w.maxAmmo}
+                    {curAmmo <= 0 ? <span className="weapon-ammo-badge">弾切れ</span> : null}
+                  </span>
+                </div>
+                <div className="weapon-powers">
+                  歩:{w.power.soft} 戦:{w.power.armor} 空:{w.power.air}
+                </div>
               </div>
-              <div className="weapon-powers">
-                歩:{w.power.soft} 戦:{w.power.armor} 空:{w.power.air}
-              </div>
-            </div>
-          ))
+            );
+          })
         ) : (
-          <div className="unit-sub">非武装（隣接陸軍に補給可能）</div>
+          <div className="unit-sub">非武装（ターン開始時に隣接陸軍を自動補給／手動補給可）</div>
         )}
       </div>
       {evolveTarget && spec.evolveXp !== undefined && spec.evolveCost !== undefined ? (
