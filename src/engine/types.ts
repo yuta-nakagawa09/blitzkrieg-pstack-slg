@@ -11,7 +11,8 @@ export type UnitCategory =
   | 'bomber'
   | 'recon'
   | 'supply'
-  | 'naval';
+  | 'naval'
+  | 'transport';
 
 export type TerrainType =
   | 'plain'
@@ -65,6 +66,9 @@ export interface UnitSpec {
   isStealth?: boolean;
   canDetectStealth?: boolean;
   canResupplyAir?: boolean;
+  transportCapacity?: number;
+  transportAllowedCategories?: UnitCategory[];
+  canAirdrop?: boolean;
   weapons: WeaponSpec[];
   evolveTo?: string;
   evolveXp?: number;
@@ -83,6 +87,8 @@ export interface UnitInstance {
   xp: number;
   hasMoved: boolean;
   hasActed: boolean;
+  cargoUids?: string[];
+  carriedBy?: string | null;
 }
 
 export interface HexTile {
@@ -150,6 +156,8 @@ export interface CombatResult {
   attackerTerrain: TerrainType;
   defenderTerrain: TerrainType;
   distance: number;
+  attackerCargoLost?: number;
+  defenderCargoLost?: number;
 }
 
 export type GameResult = 'ongoing' | 'major_victory' | 'victory' | 'draw' | 'defeat';

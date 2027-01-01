@@ -33,6 +33,7 @@ const CATEGORY_LABELS: Record<UnitSpec["category"], string> = {
   recon: "偵察",
   supply: "補給",
   naval: "海軍",
+  transport: "輸送",
 };
 
 export function buildEvolutionChains(

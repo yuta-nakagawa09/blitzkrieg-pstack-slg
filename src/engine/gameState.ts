@@ -9,7 +9,9 @@ import {
 } from '@/engine/environment';
 import { getNeighbors, hexDistance, hexKey } from '@/engine/hex';
 import {
+  computeLoadableTransports,
   computeMergeableTargets,
+  getMoveCost,
   getTileAt,
   getUnitAt,
   MAX_UNIT_HP,
@@ -27,6 +29,7 @@ import type {
   ScenarioDef,
   TerrainType,
   UnitInstance,
+  UnitSpec,
 } from '@/engine/types';
 
 export const TILE_CHAR_MAP: Readonly<Record<string, TerrainType>> = {
@@ -156,13 +159,292 @@ export function evaluateGameResult(state: GameState): GameResult {
 }
 
 export function hasPostMoveActions(state: GameState, unit: UnitInstance): boolean {
-  if (unit.faction !== state.activeFaction || unit.hasActed) return false;
+  if (unit.faction !== state.activeFaction || unit.hasActed || unit.carriedBy) return false;
   if (getAttackableTargets(state, unit, true).length > 0) return true;
   if (canCaptureTile(state, unit)) return true;
   if (getResuppliableNeighbors(state, unit).length > 0) return true;
   if (canEvolveUnit(state, unit)) return true;
   if (computeMergeableTargets(state, { ...unit, hasMoved: true }).size > 0) return true;
+  if (computeLoadableTransports(state, { ...unit, hasMoved: true }).size > 0) return true;
+  if (getUnloadableHexes(state, unit).length > 0) return true;
+  if (getAirdropHexes(state, unit).length > 0) return true;
   return false;
+}
+
+export function isTransportUnit(spec: UnitSpec): boolean {
+  return (spec.transportCapacity ?? 0) > 0;
+}
+
+export function getCargoUnits(state: GameState, transportUid: string): UnitInstance[] {
+  return state.units.filter((u) => u.carriedBy === transportUid);
+}
+
+export function loadUnit(
+  state: GameState,
+  passengerUid: string,
+  transportUid: string
+): GameState {
+  if (state.result !== 'ongoing') return state;
+  const passenger = state.units.find((u) => u.uid === passengerUid);
+  const transport = state.units.find((u) => u.uid === transportUid);
+  if (!passenger || !transport || passenger.uid === transport.uid) return state;
+  if (passenger.faction !== state.activeFaction || transport.faction !== state.activeFaction) {
+    return state;
+  }
+  if (passenger.hasActed || passenger.carriedBy || transport.carriedBy) return state;
+
+  const loadMap = computeLoadableTransports(state, passenger);
+  const node = loadMap.get(transportUid);
+  if (!node) return state;
+
+  const pSpec = getUnitSpec(passenger.specId);
+  const tSpec = getUnitSpec(transport.specId);
+  const moveFuelCost = passenger.hasMoved ? 0 : Math.ceil(node.cost);
+
+  const nextUnits = state.units.map((u) => {
+    if (u.uid === passengerUid) {
+      return {
+        ...u,
+        col: transport.col,
+        row: transport.row,
+        fuel: Math.max(0, u.fuel - moveFuelCost),
+        carriedBy: transport.uid,
+        hasMoved: true,
+        hasActed: true,
+      };
+    }
+    if (u.uid === transportUid) {
+      const nextCargo = [...(u.cargoUids ?? []), passenger.uid];
+      return {
+        ...u,
+        cargoUids: nextCargo,
+      };
+    }
+    if (u.faction === state.activeFaction && u.hasMoved && !u.hasActed && !u.carriedBy) {
+      return { ...u, hasActed: true };
+    }
+    return u;
+  });
+
+  const nextTiles = state.tiles.map((t) => {
+    if (
+      t.col === passenger.col &&
+      t.row === passenger.row &&
+      t.maxCapture > 0 &&
+      t.captureProgress < t.maxCapture
+    ) {
+      return { ...t, captureProgress: t.maxCapture };
+    }
+    return t;
+  });
+
+  return {
+    ...state,
+    tiles: nextTiles,
+    units: nextUnits,
+    undoMove: null,
+    log: appendLog(
+      state.log,
+      state.turn,
+      passenger.faction,
+      `${pSpec.shortName}が${tSpec.shortName}に搭載`,
+      'supply'
+    ),
+  };
+}
+
+export function getUnloadableHexes(
+  state: GameState,
+  transport: UnitInstance,
+  cargoUid?: string
+): HexCoord[] {
+  if (
+    state.result !== 'ongoing' ||
+    transport.faction !== state.activeFaction ||
+    transport.hasActed ||
+    transport.carriedBy
+  ) {
+    return [];
+  }
+  const tSpec = getUnitSpec(transport.specId);
+  if (!isTransportUnit(tSpec)) return [];
+
+  const targetCargoUid = cargoUid ?? transport.cargoUids?.[0];
+  if (!targetCargoUid) return [];
+  const cargo = state.units.find(
+    (u) => u.uid === targetCargoUid && u.carriedBy === transport.uid
+  );
+  if (!cargo) return [];
+
+  const tTile = getTileAt(state, transport.col, transport.row);
+  if (!tTile) return [];
+  if (tSpec.domain === 'air' && (tTile.terrain !== 'airport' || tTile.owner !== transport.faction)) {
+    return [];
+  }
+
+  const cargoSpec = getUnitSpec(cargo.specId);
+  const neighbors = getNeighbors(transport.col, transport.row, state.width, state.height);
+  return neighbors.filter((n) => {
+    if (getUnitAt(state, n.col, n.row)) return false;
+    const nTile = getTileAt(state, n.col, n.row);
+    if (!nTile) return false;
+    return Number.isFinite(getMoveCost(nTile.terrain, cargoSpec.moveType, state.weather));
+  });
+}
+
+export function unloadUnit(
+  state: GameState,
+  transportUid: string,
+  cargoUid: string,
+  toCol: number,
+  toRow: number
+): GameState {
+  if (state.result !== 'ongoing') return state;
+  const transport = state.units.find((u) => u.uid === transportUid);
+  const cargo = state.units.find((u) => u.uid === cargoUid && u.carriedBy === transportUid);
+  if (!transport || !cargo) return state;
+
+  const validHexes = getUnloadableHexes(state, transport, cargoUid);
+  if (!validHexes.some((h) => h.col === toCol && h.row === toRow)) return state;
+
+  const tSpec = getUnitSpec(transport.specId);
+  const cSpec = getUnitSpec(cargo.specId);
+  const remainingCargo = (transport.cargoUids ?? []).filter((id) => id !== cargoUid);
+
+  const nextUnits = state.units.map((u) => {
+    if (u.uid === cargoUid) {
+      return {
+        ...u,
+        col: toCol,
+        row: toRow,
+        carriedBy: null,
+        hasMoved: true,
+        hasActed: true,
+      };
+    }
+    if (u.uid === transportUid) {
+      return {
+        ...u,
+        cargoUids: remainingCargo,
+        hasMoved: true,
+        hasActed: remainingCargo.length === 0,
+      };
+    }
+    return u;
+  });
+
+  // If transport still has cargo but no remaining unloadable hexes, mark it acted
+  const tempState: GameState = { ...state, units: nextUnits, undoMove: null };
+  const updatedTransport = nextUnits.find((u) => u.uid === transportUid);
+  const finalUnits =
+    updatedTransport &&
+    !updatedTransport.hasActed &&
+    remainingCargo.every((cid) => getUnloadableHexes(tempState, updatedTransport, cid).length === 0)
+      ? nextUnits.map((u) => (u.uid === transportUid ? { ...u, hasActed: true } : u))
+      : nextUnits;
+
+  const actionVerb = tSpec.domain === 'sea' ? '揚陸' : '降車';
+  return {
+    ...state,
+    units: finalUnits,
+    undoMove: null,
+    log: appendLog(
+      state.log,
+      state.turn,
+      transport.faction,
+      `${cSpec.shortName}が${tSpec.shortName}から(${toCol},${toRow})へ${actionVerb}`,
+      'info'
+    ),
+  };
+}
+
+export function getAirdropHexes(
+  state: GameState,
+  transport: UnitInstance,
+  cargoUid?: string
+): HexCoord[] {
+  if (
+    state.result !== 'ongoing' ||
+    transport.faction !== state.activeFaction ||
+    transport.hasActed ||
+    transport.carriedBy
+  ) {
+    return [];
+  }
+  const tSpec = getUnitSpec(transport.specId);
+  if (!tSpec.canAirdrop) return [];
+
+  const targetCargoUid = cargoUid ?? transport.cargoUids?.[0];
+  if (!targetCargoUid) return [];
+  const cargo = state.units.find(
+    (u) => u.uid === targetCargoUid && u.carriedBy === transport.uid
+  );
+  if (!cargo) return [];
+  const cargoSpec = getUnitSpec(cargo.specId);
+  if (cargoSpec.category !== 'infantry') return [];
+
+  const neighbors = getNeighbors(transport.col, transport.row, state.width, state.height);
+  return neighbors.filter((n) => {
+    if (getUnitAt(state, n.col, n.row)) return false;
+    const nTile = getTileAt(state, n.col, n.row);
+    if (!nTile) return false;
+    return Number.isFinite(getMoveCost(nTile.terrain, cargoSpec.moveType, state.weather));
+  });
+}
+
+export function airdropUnit(
+  state: GameState,
+  transportUid: string,
+  cargoUid: string,
+  toCol: number,
+  toRow: number
+): GameState {
+  if (state.result !== 'ongoing') return state;
+  const transport = state.units.find((u) => u.uid === transportUid);
+  const cargo = state.units.find((u) => u.uid === cargoUid && u.carriedBy === transportUid);
+  if (!transport || !cargo) return state;
+
+  const validHexes = getAirdropHexes(state, transport, cargoUid);
+  if (!validHexes.some((h) => h.col === toCol && h.row === toRow)) return state;
+
+  const tSpec = getUnitSpec(transport.specId);
+  const cSpec = getUnitSpec(cargo.specId);
+  const remainingCargo = (transport.cargoUids ?? []).filter((id) => id !== cargoUid);
+
+  const nextUnits = state.units.map((u) => {
+    if (u.uid === cargoUid) {
+      return {
+        ...u,
+        col: toCol,
+        row: toRow,
+        carriedBy: null,
+        hasMoved: true,
+        hasActed: true,
+      };
+    }
+    if (u.uid === transportUid) {
+      return {
+        ...u,
+        cargoUids: remainingCargo,
+        hasMoved: true,
+        hasActed: true,
+      };
+    }
+    return u;
+  });
+
+  return {
+    ...state,
+    units: nextUnits,
+    undoMove: null,
+    log: appendLog(
+      state.log,
+      state.turn,
+      transport.faction,
+      `【空挺降下】${cSpec.shortName}が${tSpec.shortName}から(${toCol},${toRow})へ降下展開！`,
+      'alert'
+    ),
+  };
 }
 
 export interface MergePreview {
@@ -185,6 +467,10 @@ export function getMergePreview(
     source.faction !== state.activeFaction ||
     target.faction !== state.activeFaction ||
     source.hasActed ||
+    source.carriedBy ||
+    target.carriedBy ||
+    (source.cargoUids?.length ?? 0) > 0 ||
+    (target.cargoUids?.length ?? 0) > 0 ||
     source.specId !== target.specId ||
     target.hp >= MAX_UNIT_HP
   ) {
@@ -218,7 +504,17 @@ export function mergeUnits(
   const target = state.units.find((u) => u.uid === targetUid);
   if (!source || !target || source.uid === target.uid) return state;
   if (source.faction !== state.activeFaction || target.faction !== state.activeFaction) return state;
-  if (source.hasActed || source.specId !== target.specId || target.hp >= MAX_UNIT_HP) return state;
+  if (
+    source.hasActed ||
+    source.carriedBy ||
+    target.carriedBy ||
+    (source.cargoUids?.length ?? 0) > 0 ||
+    (target.cargoUids?.length ?? 0) > 0 ||
+    source.specId !== target.specId ||
+    target.hp >= MAX_UNIT_HP
+  ) {
+    return state;
+  }
 
   const mergeMap = computeMergeableTargets(state, source);
   const node = mergeMap.get(targetUid);
@@ -307,7 +603,7 @@ export function finalizePendingMove(state: GameState): GameState {
   return {
     ...state,
     units: state.units.map((u) =>
-      u.faction === state.activeFaction && u.hasMoved && !u.hasActed
+      u.faction === state.activeFaction && u.hasMoved && !u.hasActed && !u.carriedBy
         ? { ...u, hasActed: true }
         : u
     ),
@@ -323,7 +619,7 @@ export function moveUnit(
 ): GameState {
   if (state.result !== 'ongoing') return state;
   const unit = state.units.find((u) => u.uid === uid);
-  if (!unit || unit.faction !== state.activeFaction || unit.hasMoved || unit.hasActed) {
+  if (!unit || unit.faction !== state.activeFaction || unit.hasMoved || unit.hasActed || unit.carriedBy) {
     return state;
   }
 
@@ -343,7 +639,14 @@ export function moveUnit(
         hasActed: ambushed ? true : false,
       };
     }
-    if (u.faction === state.activeFaction && u.hasMoved && !u.hasActed) {
+    if (u.carriedBy === uid) {
+      return {
+        ...u,
+        col: destCol,
+        row: destRow,
+      };
+    }
+    if (u.faction === state.activeFaction && u.hasMoved && !u.hasActed && !u.carriedBy) {
       return { ...u, hasActed: true };
     }
     return u;
@@ -412,18 +715,26 @@ export function undoLastMove(state: GameState): GameState {
     return { ...state, undoMove: null };
   }
 
-  const nextUnits = state.units.map((u) =>
-    u.uid === snap.uid
-      ? {
-          ...u,
-          col: snap.fromCol,
-          row: snap.fromRow,
-          fuel: snap.prevFuel,
-          hasMoved: snap.prevHasMoved,
-          hasActed: snap.prevHasActed,
-        }
-      : u
-  );
+  const nextUnits = state.units.map((u) => {
+    if (u.uid === snap.uid) {
+      return {
+        ...u,
+        col: snap.fromCol,
+        row: snap.fromRow,
+        fuel: snap.prevFuel,
+        hasMoved: snap.prevHasMoved,
+        hasActed: snap.prevHasActed,
+      };
+    }
+    if (u.carriedBy === snap.uid) {
+      return {
+        ...u,
+        col: snap.fromCol,
+        row: snap.fromRow,
+      };
+    }
+    return u;
+  });
 
   return {
     ...state,
@@ -441,7 +752,7 @@ export function attackUnit(
   if (state.result !== 'ongoing') return null;
   const attacker = state.units.find((u) => u.uid === attackerUid);
   const defender = state.units.find((u) => u.uid === defenderUid);
-  if (!attacker || !defender) return null;
+  if (!attacker || !defender || attacker.carriedBy || defender.carriedBy) return null;
   if (attacker.faction !== state.activeFaction || attacker.hasActed) return null;
 
   const atkSpec = getUnitSpec(attacker.specId);
@@ -453,9 +764,20 @@ export function attackUnit(
   const defSpec = getUnitSpec(defender.specId);
   const r = resolved.result;
   let logText = `${atkSpec.shortName}→${defSpec.shortName}: ${r.attackerDamageDealt}損害`;
-  if (r.defenderDestroyed) logText += '（撃破！）';
-  else if (r.countered) logText += ` / 反撃${r.defenderDamageDealt}`;
-  if (r.attackerDestroyed) logText += '（自部隊喪失）';
+  if (r.defenderDestroyed) {
+    logText += '（撃破！）';
+    if (r.defenderCargoLost && r.defenderCargoLost > 0) {
+      logText += `（搭載${r.defenderCargoLost}部隊も喪失）`;
+    }
+  } else if (r.countered) {
+    logText += ` / 反撃${r.defenderDamageDealt}`;
+  }
+  if (r.attackerDestroyed) {
+    logText += '（自部隊喪失）';
+    if (r.attackerCargoLost && r.attackerCargoLost > 0) {
+      logText += `（搭載${r.attackerCargoLost}部隊も喪失）`;
+    }
+  }
   if (r.attackerRankedUp) logText += ' ★ランク上昇！';
 
   const result = evaluateGameResult(resolved.nextState);
@@ -533,7 +855,7 @@ export interface CapturePreview {
 }
 
 export function canCaptureTile(state: GameState, unit: UnitInstance): boolean {
-  if (unit.hasActed || unit.faction !== state.activeFaction) return false;
+  if (unit.hasActed || unit.carriedBy || unit.faction !== state.activeFaction) return false;
   const spec = getUnitSpec(unit.specId);
   if (!spec.canCapture) return false;
   const tile = getTileAt(state, unit.col, unit.row);
@@ -564,7 +886,7 @@ export function countUnactedUnits(
   let unacted = 0;
   let total = 0;
   for (const unit of state.units) {
-    if (unit.faction !== faction) continue;
+    if (unit.faction !== faction || unit.carriedBy) continue;
     total += 1;
     if (!unit.hasActed) unacted += 1;
   }
@@ -788,7 +1110,7 @@ export function getUnitLogisticsStatus(
 
 export function getResuppliableNeighbors(state: GameState, unit: UnitInstance): UnitInstance[] {
   const spec = getUnitSpec(unit.specId);
-  if (!spec.canResupply || unit.hasActed) return [];
+  if (!spec.canResupply || unit.hasActed || unit.carriedBy) return [];
   const neighbors = getNeighbors(unit.col, unit.row, state.width, state.height);
   const targets: UnitInstance[] = [];
   for (const n of neighbors) {
@@ -808,7 +1130,7 @@ export function getResuppliableNeighbors(state: GameState, unit: UnitInstance): 
 export function resupplyAdjacent(state: GameState, uid: string): GameState {
   if (state.result !== 'ongoing') return state;
   const unit = state.units.find((u) => u.uid === uid);
-  if (!unit || unit.faction !== state.activeFaction) return state;
+  if (!unit || unit.carriedBy || unit.faction !== state.activeFaction) return state;
 
   const targets = getResuppliableNeighbors(state, unit);
   if (targets.length === 0) return state;
@@ -845,7 +1167,7 @@ export function resupplyAdjacent(state: GameState, uid: string): GameState {
 }
 
 export function canEvolveUnit(state: GameState, unit: UnitInstance): boolean {
-  if (unit.hasActed || unit.faction !== state.activeFaction) return false;
+  if (unit.hasActed || unit.carriedBy || unit.faction !== state.activeFaction) return false;
   const spec = getUnitSpec(unit.specId);
   if (!spec.evolveTo || spec.evolveXp === undefined || spec.evolveCost === undefined) {
     return false;
@@ -1050,13 +1372,23 @@ export function endTurn(state: GameState, rngFn: () => number = Math.random): Ga
   };
 
   const friendlyCarriers = state.units.filter(
-    (u) => u.faction === nextFaction && Boolean(getUnitSpec(u.specId).canResupplyAir)
+    (u) => !u.carriedBy && u.faction === nextFaction && Boolean(getUnitSpec(u.specId).canResupplyAir)
   );
   let carrierResuppliedCount = 0;
+  const crashedTransportUids = new Set<string>();
 
   for (const u of state.units) {
     if (u.faction !== nextFaction) {
       nextUnits.push(u);
+      continue;
+    }
+
+    if (u.carriedBy) {
+      nextUnits.push({
+        ...u,
+        hasMoved: false,
+        hasActed: false,
+      });
       continue;
     }
 
@@ -1085,6 +1417,7 @@ export function endTurn(state: GameState, rngFn: () => number = Math.random): Ga
       if (fuel <= 0) {
         log = appendLog(log, nextTurn, nextFaction, `${spec.shortName}が燃料切れで墜落！`, 'alert');
         nextStats.unitsLost[nextFaction] += 1;
+        crashedTransportUids.add(u.uid);
         continue;
       }
     }
@@ -1124,6 +1457,28 @@ export function endTurn(state: GameState, rngFn: () => number = Math.random): Ga
     });
   }
 
+  let crashedCargoCount = 0;
+  const survivingUnits =
+    crashedTransportUids.size > 0
+      ? nextUnits.filter((u) => {
+          if (u.carriedBy && crashedTransportUids.has(u.carriedBy)) {
+            crashedCargoCount += 1;
+            return false;
+          }
+          return true;
+        })
+      : nextUnits;
+  if (crashedCargoCount > 0) {
+    nextStats.unitsLost[nextFaction] += crashedCargoCount;
+    log = appendLog(
+      log,
+      nextTurn,
+      nextFaction,
+      `墜落に伴い搭載${crashedCargoCount}部隊も喪失！`,
+      'alert'
+    );
+  }
+
   if (carrierResuppliedCount > 0) {
     log = appendLog(
       log,
@@ -1136,26 +1491,27 @@ export function endTurn(state: GameState, rngFn: () => number = Math.random): Ga
 
   // Turn-start automatic adjacent resupply for friendly land units (supply trucks remain unacted)
   const unitIdxByKey = new Map<string, number>();
-  nextUnits.forEach((u, idx) => {
+  survivingUnits.forEach((u, idx) => {
+    if (u.carriedBy) return;
     unitIdxByKey.set(hexKey(u.col, u.row), idx);
   });
   const autoResuppliedUids = new Set<string>();
-  for (const u of nextUnits) {
-    if (u.faction !== nextFaction) continue;
+  for (const u of survivingUnits) {
+    if (u.faction !== nextFaction || u.carriedBy) continue;
     const spec = getUnitSpec(u.specId);
     if (!spec.canResupply) continue;
     const neighbors = getNeighbors(u.col, u.row, state.width, state.height);
     for (const n of neighbors) {
       const targetIdx = unitIdxByKey.get(hexKey(n.col, n.row));
       if (targetIdx === undefined) continue;
-      const target = nextUnits[targetIdx];
-      if (!target || target.faction !== nextFaction) continue;
+      const target = survivingUnits[targetIdx];
+      if (!target || target.faction !== nextFaction || target.carriedBy) continue;
       const targetSpec = getUnitSpec(target.specId);
       if (targetSpec.domain !== 'land') continue;
       const needsFuel = target.fuel < targetSpec.maxFuel;
       const needsAmmo = targetSpec.weapons.some((w, i) => (target.ammo[i] ?? 0) < w.maxAmmo);
       if (!needsFuel && !needsAmmo) continue;
-      nextUnits[targetIdx] = {
+      survivingUnits[targetIdx] = {
         ...target,
         fuel: targetSpec.maxFuel,
         ammo: targetSpec.weapons.map((w) => w.maxAmmo),
@@ -1180,10 +1536,10 @@ export function endTurn(state: GameState, rngFn: () => number = Math.random): Ga
     weather,
     timeOfDay,
     tiles: nextTiles,
-    units: nextUnits,
+    units: survivingUnits,
   };
-  for (const u of nextUnits) {
-    if (u.faction !== nextFaction) continue;
+  for (const u of survivingUnits) {
+    if (u.faction !== nextFaction || u.carriedBy) continue;
     const spec = getUnitSpec(u.specId);
     const logistics = getUnitLogisticsStatus(logisticsState, u);
     if (logistics.airReturn?.critical) {
@@ -1225,7 +1581,7 @@ export function endTurn(state: GameState, rngFn: () => number = Math.random): Ga
     weather,
     timeOfDay,
     tiles: nextTiles,
-    units: nextUnits,
+    units: survivingUnits,
     funds: {
       ...state.funds,
       [nextFaction]: factionFunds,

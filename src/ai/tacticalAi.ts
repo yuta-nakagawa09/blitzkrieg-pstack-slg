@@ -1,7 +1,16 @@
 import { getTerrainSpec } from '@/data/terrains';
 import { getProducibleUnits, getUnitSpec } from '@/data/units';
 import { canUnitFireAfterMove, forecastCombat, getAttackableTargets } from '@/engine/combat';
-import { canCaptureTile, canEvolveUnit, canProduceAtTile, getResuppliableNeighbors, getUnitLogisticsStatus } from '@/engine/gameState';
+import {
+  canCaptureTile,
+  canEvolveUnit,
+  canProduceAtTile,
+  getAirdropHexes,
+  getResuppliableNeighbors,
+  getUnitLogisticsStatus,
+  getUnloadableHexes,
+  isTransportUnit,
+} from '@/engine/gameState';
 import { getNeighbors, hexDistance, hexKey } from '@/engine/hex';
 import { computeReachableHexes, getTileAt, getUnitAt } from '@/engine/movement';
 import type { Faction, GameState, HexCoord, HexTile, UnitInstance } from '@/engine/types';
@@ -12,6 +21,7 @@ export type AiAction =
   | { type: 'move_and_capture'; uid: string; moveTo?: HexCoord }
   | { type: 'move_and_resupply'; uid: string; moveTo?: HexCoord }
   | { type: 'move_and_wait'; uid: string; moveTo: HexCoord }
+  | { type: 'unload'; uid: string; cargoUid: string; to: HexCoord; airdrop?: boolean }
   | { type: 'evolve'; uid: string }
   | { type: 'produce'; specId: string; col: number; row: number }
   | { type: 'wait'; uid: string }
@@ -34,7 +44,7 @@ function findNearestObjective(state: GameState, unit: UnitInstance, faction: Fac
       }
     }
     for (const other of state.units) {
-      if (other.faction !== enemy) continue;
+      if (other.faction !== enemy || other.carriedBy) continue;
       if (state.fogOfWar && !isUnitVisible(state, other, faction)) continue;
       const otherSpec = getUnitSpec(other.specId);
       const otherTile = getTileAt(state, other.col, other.row);
@@ -81,7 +91,7 @@ function findNearestObjective(state: GameState, unit: UnitInstance, faction: Fac
 
   if (!bestCoord) {
     for (const other of state.units) {
-      if (other.faction !== enemy) continue;
+      if (other.faction !== enemy || other.carriedBy) continue;
       if (state.fogOfWar && !isUnitVisible(state, other, faction)) continue;
       const dist = hexDistance({ col: unit.col, row: unit.row }, { col: other.col, row: other.row });
       if (dist < bestScore) {
@@ -128,7 +138,7 @@ function findNearestFriendlyBase(state: GameState, unit: UnitInstance): HexTile 
 
   if (spec.domain === 'air') {
     for (const other of state.units) {
-      if (other.faction !== unit.faction || other.uid === unit.uid) continue;
+      if (other.faction !== unit.faction || other.uid === unit.uid || other.carriedBy) continue;
       if (!getUnitSpec(other.specId).canResupplyAir) continue;
       const neighbors = getNeighbors(other.col, other.row, state.width, state.height);
       for (const n of neighbors) {
@@ -151,6 +161,52 @@ function findNearestFriendlyBase(state: GameState, unit: UnitInstance): HexTile 
 function evaluateUnitAction(state: GameState, unit: UnitInstance): AiAction | null {
   const spec = getUnitSpec(unit.specId);
   const faction = unit.faction;
+
+  if (isTransportUnit(spec)) {
+    const cargoUid = unit.cargoUids?.[0];
+    if (!cargoUid) {
+      return { type: 'wait', uid: unit.uid };
+    }
+    const objective = findNearestObjective(state, unit, faction);
+    const unloadHexes = getUnloadableHexes(state, unit, cargoUid);
+    const airdropHexes = unloadHexes.length === 0 && spec.canAirdrop ? getAirdropHexes(state, unit, cargoUid) : [];
+    const dropHexes = unloadHexes.length > 0 ? unloadHexes : airdropHexes;
+    if (dropHexes.length > 0) {
+      let bestHex = dropHexes[0]!;
+      let bestDist = objective ? hexDistance(bestHex, objective) : 0;
+      for (const h of dropHexes) {
+        const d = objective ? hexDistance(h, objective) : 0;
+        if (d < bestDist) {
+          bestDist = d;
+          bestHex = h;
+        }
+      }
+      return {
+        type: 'unload',
+        uid: unit.uid,
+        cargoUid,
+        to: bestHex,
+        airdrop: unloadHexes.length === 0 && airdropHexes.length > 0,
+      };
+    }
+    const reachable = computeReachableHexes(state, unit);
+    if (objective && reachable.size > 0) {
+      const currentDist = hexDistance({ col: unit.col, row: unit.row }, objective);
+      let bestMove: HexCoord | null = null;
+      let bestDist = currentDist;
+      for (const n of reachable.values()) {
+        const d = hexDistance({ col: n.col, row: n.row }, objective);
+        if (d < bestDist) {
+          bestDist = d;
+          bestMove = { col: n.col, row: n.row };
+        }
+      }
+      if (bestMove) {
+        return { type: 'move_and_wait', uid: unit.uid, moveTo: bestMove };
+      }
+    }
+    return { type: 'wait', uid: unit.uid };
+  }
 
   if (canEvolveUnit(state, unit)) {
     return { type: 'evolve', uid: unit.uid };
@@ -183,7 +239,7 @@ function evaluateUnitAction(state: GameState, unit: UnitInstance): AiAction | nu
     }
 
     const needers = state.units.filter((u) => {
-      if (u.faction !== faction || u.uid === unit.uid) return false;
+      if (u.faction !== faction || u.uid === unit.uid || u.carriedBy) return false;
       const oSpec = getUnitSpec(u.specId);
       if (oSpec.domain !== 'land') return false;
       return (
@@ -195,7 +251,7 @@ function evaluateUnitAction(state: GameState, unit: UnitInstance): AiAction | nu
       needers.length > 0
         ? needers
         : state.units.filter((u) => {
-            if (u.faction !== faction || u.uid === unit.uid) return false;
+            if (u.faction !== faction || u.uid === unit.uid || u.carriedBy) return false;
             const c = getUnitSpec(u.specId).category;
             return c === 'armor' || c === 'artillery';
           });
@@ -350,8 +406,8 @@ function planProduction(state: GameState, faction: Faction): AiAction | null {
   const funds = state.funds[faction];
   if (funds < 250) return null;
 
-  const friendlyUnits = state.units.filter((u) => u.faction === faction);
-  const enemyUnits = state.units.filter((u) => u.faction !== faction);
+  const friendlyUnits = state.units.filter((u) => u.faction === faction && !u.carriedBy);
+  const enemyUnits = state.units.filter((u) => u.faction !== faction && !u.carriedBy);
   const infCount = friendlyUnits.filter((u) => getUnitSpec(u.specId).canCapture).length;
   const enemyAirCount = enemyUnits.filter((u) => getUnitSpec(u.specId).domain === 'air').length;
   const friendlyAaCount = friendlyUnits.filter((u) => {
@@ -448,7 +504,7 @@ export function planNextAiAction(state: GameState): AiAction {
   const faction = state.activeFaction;
 
   const readyUnits = state.units
-    .filter((u) => u.faction === faction && !u.hasActed)
+    .filter((u) => u.faction === faction && !u.hasActed && !u.carriedBy)
     .sort((a, b) => {
       const sa = getUnitSpec(a.specId);
       const sb = getUnitSpec(b.specId);
@@ -465,9 +521,11 @@ export function planNextAiAction(state: GameState): AiAction {
           ? 4
           : c === 'aa'
           ? 5
-          : c === 'armor'
+          : c === 'transport'
           ? 6
-          : 7;
+          : c === 'armor'
+          ? 7
+          : 8;
       return prio(sa.category) - prio(sb.category) || hexKey(a.col, a.row).localeCompare(hexKey(b.col, b.row));
     });
 

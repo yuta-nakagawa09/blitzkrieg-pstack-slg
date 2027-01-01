@@ -13,6 +13,9 @@ export interface MapViewState {
   reachable: Map<string, ReachableNode>;
   attackableUids: Set<string>;
   mergeableUids: Set<string>;
+  loadableTransportUids: Set<string>;
+  unloadTargetKeys: Set<string>;
+  unloadModeLabel: '降車' | '揚陸' | '降下';
   selectedFacility: HexCoord | null;
   capturableReachableKeys: Set<string>;
   canCaptureSelectedTile: boolean;
@@ -550,6 +553,14 @@ export class MapCanvasRenderer {
     } else if (logistics.ammoLow) {
       badges.push({ label: '弾少', bg: '#4a3514', border: '#f59e0b', fg: '#fef3c7' });
     }
+    if ((unit.cargoUids?.length ?? 0) > 0) {
+      badges.push({
+        label: `搭${unit.cargoUids!.length}`,
+        bg: '#0f3a4a',
+        border: '#38bdf8',
+        fg: '#e0f2fe',
+      });
+    }
     if (badges.length > 0) {
       const badgeH = r >= 30 ? 12 : 10;
       ctx.font = `bold ${r >= 30 ? 9 : 8}px sans-serif`;
@@ -667,6 +678,35 @@ export class MapCanvasRenderer {
       }
     }
 
+    for (const uKey of view.unloadTargetKeys) {
+      const [colStr, rowStr] = uKey.split(',');
+      const uCol = Number(colStr);
+      const uRow = Number(rowStr);
+      if (!Number.isFinite(uCol) || !Number.isFinite(uRow)) continue;
+      const { x, y } = hexToPixel(uCol, uRow, r, this.originX, this.originY);
+      this.traceHex(x, y, r - 2);
+      ctx.fillStyle = `rgba(52, 211, 153, ${0.28 + pulse * 0.16})`;
+      ctx.fill();
+      ctx.strokeStyle = `rgba(110, 231, 183, ${0.85 + pulse * 0.15})`;
+      ctx.lineWidth = 2.6;
+      ctx.stroke();
+
+      const bw = 34;
+      const bh = 13;
+      const bx = x - bw / 2;
+      const by = y - r * 0.58;
+      ctx.fillStyle = '#0f3a2c';
+      ctx.fillRect(bx, by, bw, bh);
+      ctx.strokeStyle = '#34d399';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(bx, by, bw, bh);
+      ctx.fillStyle = '#d1fae5';
+      ctx.font = 'bold 9px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(view.unloadModeLabel, x, by + bh / 2 + 0.5);
+    }
+
     if (view.selectedFacility) {
       const { x, y } = hexToPixel(view.selectedFacility.col, view.selectedFacility.row, r, this.originX, this.originY);
       this.traceHex(x, y, r - 2.5);
@@ -718,6 +758,7 @@ export class MapCanvasRenderer {
     }
 
     for (const unit of state.units) {
+      if (unit.carriedBy) continue;
       if (state.fogOfWar && !isUnitVisible(state, unit, 'germany')) {
         continue;
       }
@@ -788,6 +829,28 @@ export class MapCanvasRenderer {
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText('合流', x, by + bh / 2 + 0.5);
+      }
+
+      if (view.loadableTransportUids.has(unit.uid)) {
+        this.traceHex(x, y, r - 2.5);
+        ctx.strokeStyle = `rgba(56, 189, 248, ${0.75 + pulse * 0.25})`;
+        ctx.lineWidth = 3;
+        ctx.stroke();
+
+        const bw = 34;
+        const bh = 14;
+        const bx = x - bw / 2;
+        const by = y - r * 0.72;
+        ctx.fillStyle = '#0f3a4a';
+        ctx.fillRect(bx, by, bw, bh);
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 1.2;
+        ctx.strokeRect(bx, by, bw, bh);
+        ctx.fillStyle = '#e0f2fe';
+        ctx.font = 'bold 10px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('搭載', x, by + bh / 2 + 0.5);
       }
     }
 

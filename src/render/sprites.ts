@@ -164,6 +164,24 @@ const SPRITE_GRIDS: Record<UnitCategory, string[]> = {
     '................',
     '................',
   ],
+  transport: [
+    '................',
+    '................',
+    '................',
+    '................',
+    '.....oooooo.....',
+    '....ohbbbbboooo.',
+    '...obwrrbbbtttto',
+    '..ohbbbbbbbbbbo.',
+    '.obbbbbhbbbbbbo.',
+    '.otttttttttttto.',
+    '.otgto..otgtgto.',
+    '..ooo....ooooo..',
+    '................',
+    '................',
+    '................',
+    '................',
+  ],
 };
 
 const LIGHT_TANK_GRID: string[] = [
@@ -413,6 +431,63 @@ const CARRIER_GRID: string[] = [
   '................',
 ];
 
+const HALFTRACK_GRID: string[] = [
+  '................',
+  '................',
+  '................',
+  '................',
+  '....ooo..ooo....',
+  '...ohbbo.obbo...',
+  '..obbbboobbbbo..',
+  '.ohbbhhbbbbbbto.',
+  '.obbbbbbbbbbbbo.',
+  '.osssssssssssso.',
+  '.otgtgto..otgto.',
+  '..ooooo....ooo..',
+  '................',
+  '................',
+  '................',
+  '................',
+];
+
+const TRANSPORT_SHIP_GRID: string[] = [
+  '................',
+  '................',
+  '................',
+  '.......ooo......',
+  '..oo..ohbbo..oo.',
+  '.obbo.obwbo.obbo',
+  '.obbbobbbbboobbo',
+  'ohbbbbbbbbbbbbbo',
+  'obbbbbbbhhbbbbbo',
+  'osbbbbbbbbbbbbso',
+  'osssssssssssssso',
+  '.oooooooooooooo.',
+  '.w.ww.ww.ww.ww..',
+  '................',
+  '................',
+  '................',
+];
+
+const AIR_TRANSPORT_GRID: string[] = [
+  '................',
+  '......oo........',
+  '.....obbo...oo..',
+  '.ooo.obbo..obbo.',
+  'ohbbobhbbboobbo.',
+  'obbbbbbbbbbbwwro',
+  'ohbbbwbbbbbbbbto',
+  'osssbbbbbbbbsoo.',
+  '.oo.osbbbso.oo..',
+  '.....obbbso.....',
+  '.....obso.......',
+  '......oo........',
+  '................',
+  '................',
+  '................',
+  '................',
+];
+
 const PALETTES: Record<Faction, Record<string, string>> = {
   germany: {
     o: '#0c1624',
@@ -452,6 +527,9 @@ function resolveGrid(specId: string, category: UnitCategory): string[] {
   if (specId === 'ger_bb' || specId === 'all_bb') return BATTLESHIP_GRID;
   if (specId === 'ger_sub' || specId === 'all_sub') return SUBMARINE_GRID;
   if (specId === 'ger_cv' || specId === 'all_cv') return CARRIER_GRID;
+  if (specId === 'ger_sdkfz251' || specId === 'all_bren') return HALFTRACK_GRID;
+  if (specId === 'ger_transport_ship' || specId === 'all_transport_ship') return TRANSPORT_SHIP_GRID;
+  if (specId === 'ger_ju52' || specId === 'all_c47') return AIR_TRANSPORT_GRID;
   return SPRITE_GRIDS[category];
 }
 

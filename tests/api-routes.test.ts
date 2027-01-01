@@ -16,7 +16,7 @@ describe('API route handlers', () => {
     expect(body.status).toBe('ok');
     expect(body.app).toBe('blitzkrieg-pstack-slg');
     expect(body.scenariosCount).toBe(5);
-    expect(body.unitSpecsCount).toBe(35);
+    expect(body.unitSpecsCount).toBe(41);
     expect(body.terrainsCount).toBe(14);
   });
 

@@ -22,6 +22,7 @@ const unitCategorySchema = z.enum([
   'recon',
   'supply',
   'naval',
+  'transport',
 ]);
 const terrainTypeSchema = z.enum([
   'plain',
@@ -105,6 +106,9 @@ export const unitSpecSchema = z
     isStealth: z.boolean().optional(),
     canDetectStealth: z.boolean().optional(),
     canResupplyAir: z.boolean().optional(),
+    transportCapacity: z.number().int().min(1).max(4).optional(),
+    transportAllowedCategories: z.array(unitCategorySchema).min(1).optional(),
+    canAirdrop: z.boolean().optional(),
     weapons: z.array(weaponSpecSchema),
     evolveTo: z.string().min(1).optional(),
     evolveXp: z.number().int().min(1).optional(),
@@ -119,6 +123,19 @@ export const unitSpecSchema = z
   .refine(
     (u) => !u.weapons.some((w) => w.maxRange > 1) || !u.canMoveAndFire,
     { message: 'long-range units (maxRange > 1) must have canMoveAndFire: false' }
+  )
+  .refine(
+    (u) =>
+      u.transportCapacity === undefined ||
+      (u.transportAllowedCategories !== undefined &&
+        u.transportAllowedCategories.length > 0 &&
+        !u.transportAllowedCategories.includes('transport')),
+    { message: 'transport units must define non-empty transportAllowedCategories without transport' }
+  )
+  .refine(
+    (u) =>
+      !u.canAirdrop || (u.domain === 'air' && (u.transportCapacity ?? 0) > 0),
+    { message: 'canAirdrop requires domain air and transportCapacity > 0' }
   );
 
 export const scenarioDefSchema = z.object({
