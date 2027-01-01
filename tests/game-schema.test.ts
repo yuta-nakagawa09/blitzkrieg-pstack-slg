@@ -2,14 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { SCENARIO_1 } from '@/data/scenario1';
 import { TERRAINS } from '@/data/terrains';
 import { UNITS } from '@/data/units';
-import { validateGameData } from '@/lib/game-schema';
+import { validateGameData, validateUnitEvolutionChains } from '@/lib/game-schema';
 
 describe('validateGameData structural invariants', () => {
   it('passes for real terrains, units, and all 4 scenarios', () => {
     const summary = validateGameData();
     expect(summary.status).toBe('ok');
     expect(summary.terrainsCount).toBe(10);
-    expect(summary.unitSpecsCount).toBe(16);
+    expect(summary.unitSpecsCount).toBe(23);
     expect(summary.scenariosCount).toBe(4);
     expect(summary.totalUnitsPlaced).toBe(17 + 19 + 19 + 20);
   });
@@ -34,6 +34,38 @@ describe('validateGameData structural invariants', () => {
       },
     };
     expect(() => validateGameData(TERRAINS, badUnits, [SCENARIO_1])).toThrow(/evolveTo/);
+  });
+
+  it('rejects evolution self-loops, multi-node cycles, faction-crossing, and domain-crossing', () => {
+    const selfLoop = {
+      ...UNITS,
+      ger_pz2: { ...UNITS['ger_pz2']!, evolveTo: 'ger_pz2' },
+    };
+    expect(validateUnitEvolutionChains(selfLoop).some((e) => e.includes('cycle'))).toBe(true);
+
+    const cycleUnits = {
+      ...UNITS,
+      ger_tiger: {
+        ...UNITS['ger_tiger']!,
+        evolveTo: 'ger_pz2',
+        evolveXp: 100,
+        evolveCost: 200,
+      },
+    };
+    expect(validateUnitEvolutionChains(cycleUnits).some((e) => e.includes('cycle'))).toBe(true);
+    expect(() => validateGameData(TERRAINS, cycleUnits, [SCENARIO_1])).toThrow(/cycle/);
+
+    const crossFaction = {
+      ...UNITS,
+      ger_pz2: { ...UNITS['ger_pz2']!, evolveTo: 'all_s35' },
+    };
+    expect(validateUnitEvolutionChains(crossFaction).some((e) => e.includes('crosses faction'))).toBe(true);
+
+    const crossDomain = {
+      ...UNITS,
+      ger_pz2: { ...UNITS['ger_pz2']!, evolveTo: 'ger_bf109' },
+    };
+    expect(validateUnitEvolutionChains(crossDomain).some((e) => e.includes('crosses domain'))).toBe(true);
   });
 
   it('rejects land units placed on impassable river terrain', () => {

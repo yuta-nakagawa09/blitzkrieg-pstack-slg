@@ -265,6 +265,53 @@ export interface DataValidationSummary {
   campaignNodesCount: number;
 }
 
+export function validateUnitEvolutionChains(units: Record<string, UnitSpec>): string[] {
+  const errors: string[] = [];
+
+  for (const spec of Object.values(units)) {
+    if (!spec.evolveTo) continue;
+    if (spec.evolveTo === spec.id) {
+      errors.push(`unit "${spec.id}": evolution cycle detected (${spec.id} -> ${spec.id})`);
+      continue;
+    }
+    const target = units[spec.evolveTo];
+    if (!target) {
+      errors.push(`unit "${spec.id}": evolveTo "${spec.evolveTo}" not found`);
+      continue;
+    }
+    if (target.faction !== spec.faction) {
+      errors.push(`unit "${spec.id}": evolveTo "${spec.evolveTo}" crosses faction`);
+    }
+    if (target.domain !== spec.domain) {
+      errors.push(`unit "${spec.id}": evolveTo "${spec.evolveTo}" crosses domain`);
+    }
+  }
+
+  // 3-color DFS cycle detection: 0 = unvisited, 1 = visiting, 2 = visited
+  const color = new Map<string, number>();
+  const dfs = (unitId: string): void => {
+    color.set(unitId, 1);
+    const nextId = units[unitId]?.evolveTo;
+    if (nextId && nextId !== unitId && nextId in units) {
+      const nextColor = color.get(nextId) ?? 0;
+      if (nextColor === 1) {
+        errors.push(`unit "${unitId}": evolution cycle detected (${unitId} -> ${nextId})`);
+      } else if (nextColor === 0) {
+        dfs(nextId);
+      }
+    }
+    color.set(unitId, 2);
+  };
+
+  for (const unitId of Object.keys(units)) {
+    if ((color.get(unitId) ?? 0) === 0) {
+      dfs(unitId);
+    }
+  }
+
+  return errors;
+}
+
 export function validateGameData(
   terrains: Record<string, TerrainSpec> = TERRAINS,
   units: Record<string, UnitSpec> = UNITS,
@@ -291,20 +338,8 @@ export function validateGameData(
     if (key !== spec.id) {
       errors.push(`unit key "${key}" does not match id "${spec.id}"`);
     }
-    if (spec.evolveTo) {
-      const target = units[spec.evolveTo];
-      if (!target) {
-        errors.push(`unit "${spec.id}": evolveTo "${spec.evolveTo}" not found`);
-      } else {
-        if (target.faction !== spec.faction) {
-          errors.push(`unit "${spec.id}": evolveTo "${spec.evolveTo}" crosses faction`);
-        }
-        if (target.domain !== spec.domain) {
-          errors.push(`unit "${spec.id}": evolveTo "${spec.evolveTo}" crosses domain`);
-        }
-      }
-    }
   }
+  errors.push(...validateUnitEvolutionChains(units));
 
   const scenarioIds = new Set<string>();
   let totalUnitsPlaced = 0;

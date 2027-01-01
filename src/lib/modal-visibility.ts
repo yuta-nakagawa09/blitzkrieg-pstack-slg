@@ -7,6 +7,7 @@ export interface ModalVisibilityInput {
   helpOpen: boolean;
   scenarioOpen: boolean;
   campaignOpen?: boolean;
+  evolutionOpen?: boolean;
 }
 
 export interface ModalVisibilityState {
@@ -15,6 +16,7 @@ export interface ModalVisibilityState {
   showHelpModal: boolean;
   showScenarioModal: boolean;
   showCampaignModal: boolean;
+  showEvolutionModal: boolean;
   showResultModal: boolean;
 }
 
@@ -22,18 +24,23 @@ export function resolveModalVisibility(input: ModalVisibilityInput): ModalVisibi
   const showBattleModal = input.battleOpen;
   const showScenarioModal = input.scenarioOpen;
   const showCampaignModal = Boolean(input.campaignOpen) && !showScenarioModal;
-  const showHelpModal = input.helpOpen && !showScenarioModal && !showCampaignModal;
+  const showEvolutionModal =
+    Boolean(input.evolutionOpen) && !showScenarioModal && !showCampaignModal;
+  const showHelpModal =
+    input.helpOpen && !showScenarioModal && !showCampaignModal && !showEvolutionModal;
   const showProductionModal =
     input.produceOpen &&
     !showBattleModal &&
     !showScenarioModal &&
     !showCampaignModal &&
+    !showEvolutionModal &&
     !showHelpModal;
   const showResultModal =
     input.result !== 'ongoing' &&
     !showBattleModal &&
     !showScenarioModal &&
     !showCampaignModal &&
+    !showEvolutionModal &&
     !showHelpModal;
 
   return {
@@ -42,6 +49,7 @@ export function resolveModalVisibility(input: ModalVisibilityInput): ModalVisibi
     showHelpModal,
     showScenarioModal,
     showCampaignModal,
+    showEvolutionModal,
     showResultModal,
   };
 }

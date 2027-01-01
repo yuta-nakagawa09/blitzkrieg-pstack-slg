@@ -25,6 +25,7 @@ describe('modal visibility and stacking order', () => {
       showHelpModal: false,
       showScenarioModal: false,
       showCampaignModal: false,
+      showEvolutionModal: false,
       showResultModal: false,
     });
   });
@@ -66,7 +67,7 @@ describe('modal visibility and stacking order', () => {
     expect(closed.showResultModal).toBe(true);
   });
 
-  it('keeps ResultModal hidden during winning battle cutscene, HelpModal, and CampaignTreeModal', () => {
+  it('keeps ResultModal hidden during winning battle cutscene, HelpModal, CampaignTreeModal, and EvolutionTreeModal', () => {
     const duringBattle = resolveModalVisibility({
       result: 'victory',
       battleOpen: true,
@@ -97,6 +98,18 @@ describe('modal visibility and stacking order', () => {
     });
     expect(duringCampaign.showCampaignModal).toBe(true);
     expect(duringCampaign.showResultModal).toBe(false);
+
+    const duringEvolution = resolveModalVisibility({
+      result: 'victory',
+      battleOpen: false,
+      produceOpen: false,
+      helpOpen: true,
+      scenarioOpen: false,
+      evolutionOpen: true,
+    });
+    expect(duringEvolution.showEvolutionModal).toBe(true);
+    expect(duringEvolution.showHelpModal).toBe(false);
+    expect(duringEvolution.showResultModal).toBe(false);
   });
 
   it('renders ScenarioSelectModal and HelpModal with modal-top class, and ResultModal without it', () => {

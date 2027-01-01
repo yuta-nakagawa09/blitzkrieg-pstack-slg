@@ -186,6 +186,120 @@ const HEAVY_TANK_GRID: string[] = [
   '................',
 ];
 
+const PANTHER_TANK_GRID: string[] = [
+  '................',
+  '................',
+  '......oooo......',
+  '.....ohbbboooooo',
+  '....obwrrbbtttto',
+  '....obbbbbbooooo',
+  '...oossbbbsssoo.',
+  '..ohbbbbbbbbbbbo',
+  '.ohbbbbhbbbbbbbo',
+  'obbbbbbbbbbbssso',
+  'otttttttttttttto',
+  'ogtgtgtgtgtgtggo',
+  '.oooooooooooooo.',
+  '................',
+  '................',
+  '................',
+];
+
+const TIGER_TANK_GRID: string[] = [
+  '................',
+  '................',
+  '....ooooooo.....',
+  '...ohbbbbbbooooo',
+  '...obwwrrbbtttoo',
+  '...obwwrrbbtttoo',
+  '...obbbbbbbooooo',
+  'oooosbbbbbssssoo',
+  'ohbbbbbbbbbbbbbo',
+  'obbbbbhhhbbbbbbo',
+  'otttttttttttttto',
+  'ogtgtgtgtgtgtggo',
+  'otttttttttttttto',
+  '.oooooooooooooo.',
+  '................',
+  '................',
+];
+
+const MATILDA_TANK_GRID: string[] = [
+  '................',
+  '................',
+  '................',
+  '......oooo......',
+  '.....ohbbbooo...',
+  '....obwrrbbtto..',
+  '....obbbbbbooo..',
+  '..ooosbbbbsssoo.',
+  '.ohbbbbbbbbbbbo.',
+  '.obbbsshhssbbbo.',
+  '.obbbbbbbbbbbbo.',
+  '.otgtgtgtgtgtgo.',
+  '..oooooooooooo..',
+  '................',
+  '................',
+  '................',
+];
+
+const CHURCHILL_TANK_GRID: string[] = [
+  '................',
+  '................',
+  '.....oooooo.....',
+  '....ohbbbbboooo.',
+  '....obwrrbbttto.',
+  '....obbbbbboooo.',
+  '.ooosbbbbbsssoo.',
+  'otttttttttttttto',
+  'otgbbbbhhbbbbgto',
+  'otgbbbbbbbbbbgto',
+  'otttttttttttttto',
+  'ogtgtgtgtgtgtggo',
+  '.oooooooooooooo.',
+  '................',
+  '................',
+  '................',
+];
+
+const ADVANCED_FIGHTER_GRID: string[] = [
+  '................',
+  '.....ooo........',
+  '....obbbo.......',
+  '....ohbbo...oo..',
+  '.oooobbbo..obbo.',
+  'ohbbbbbbboobbbbo',
+  'obbbhhbbbbbwrwbo',
+  'osssbbbbbbbbbbto',
+  '.oooosbbbsoobbo.',
+  '....obbsso..oo..',
+  '....ossso.......',
+  '.....ooo........',
+  '................',
+  '................',
+  '................',
+  '................',
+];
+
+const MEDIUM_BOMBER_GRID: string[] = [
+  '................',
+  '....oooo........',
+  '...ohbbo........',
+  '...obbbo....oo..',
+  '..obbhhbo..obbo.',
+  'ooobbbbbboobbbbo',
+  'ohbbwwrrbbbbbbto',
+  'osbbbbbbhbbbbsoo',
+  '..obbbbbbo..obbo',
+  '...osbbo....oo..',
+  '...ossso........',
+  '....ooto........',
+  '....o..o........',
+  '................',
+  '................',
+  '................',
+];
+
 const PALETTES: Record<Faction, Record<string, string>> = {
   germany: {
     o: '#0c1624',
@@ -214,6 +328,12 @@ const spriteCache = new Map<string, HTMLCanvasElement>();
 function resolveGrid(specId: string, category: UnitCategory): string[] {
   if (specId === 'ger_pz2' || specId === 'all_r35') return LIGHT_TANK_GRID;
   if (specId === 'ger_pz4') return HEAVY_TANK_GRID;
+  if (specId === 'ger_panther') return PANTHER_TANK_GRID;
+  if (specId === 'ger_tiger') return TIGER_TANK_GRID;
+  if (specId === 'all_matilda') return MATILDA_TANK_GRID;
+  if (specId === 'all_churchill') return CHURCHILL_TANK_GRID;
+  if (specId === 'ger_fw190' || specId === 'all_spitfire') return ADVANCED_FIGHTER_GRID;
+  if (specId === 'ger_ju88') return MEDIUM_BOMBER_GRID;
   return SPRITE_GRIDS[category];
 }
 

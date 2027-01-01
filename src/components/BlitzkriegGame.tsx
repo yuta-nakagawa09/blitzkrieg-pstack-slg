@@ -5,6 +5,7 @@ import { planNextAiAction } from "@/ai/tacticalAi";
 import { sfx } from "@/audio/sfx";
 import { BattleModal, type AnimSpeed } from "@/components/BattleModal";
 import { CampaignTreeModal } from "@/components/CampaignTreeModal";
+import { EvolutionTreeModal } from "@/components/EvolutionTreeModal";
 import { HelpModal } from "@/components/HelpModal";
 import { ProductionModal } from "@/components/ProductionModal";
 import { ResultModal } from "@/components/ResultModal";
@@ -89,6 +90,7 @@ export function BlitzkriegGame() {
     createCampaignState(BLITZKRIEG_CAMPAIGN)
   );
   const [campaignModalOpen, setCampaignModalOpen] = useState(false);
+  const [evolutionModalOpen, setEvolutionModalOpen] = useState(false);
   const [state, setState] = useState<GameState>(() => createScenarioState(SCENARIO_1, false));
   const [selectedUnitUid, setSelectedUnitUid] = useState<string | null>(null);
   const [selectedFacility, setSelectedFacility] = useState<HexCoord | null>(null);
@@ -342,6 +344,22 @@ export function BlitzkriegGame() {
         continue;
       }
 
+      if (action.type === "move_and_resupply") {
+        if (action.moveTo) {
+          cur = moveUnit(cur, action.uid, action.moveTo.col, action.moveTo.row);
+          stateRef.current = cur;
+          setState(cur);
+          sfx.move();
+          await sleep(180);
+        }
+        cur = resupplyAdjacent(cur, action.uid);
+        stateRef.current = cur;
+        setState(cur);
+        sfx.capture();
+        await sleep(200);
+        continue;
+      }
+
       if (action.type === "move_and_attack") {
         if (action.moveTo) {
           cur = moveUnit(cur, action.uid, action.moveTo.col, action.moveTo.row);
@@ -520,6 +538,10 @@ export function BlitzkriegGame() {
         setCampaignModalOpen(false);
         return;
       }
+      if (evolutionModalOpen) {
+        setEvolutionModalOpen(false);
+        return;
+      }
       if (scenarioModalOpen) {
         setScenarioModalOpen(false);
         return;
@@ -532,7 +554,7 @@ export function BlitzkriegGame() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [campaignModalOpen, handleCancelOrUndo, helpModalOpen, produceModalOpen, scenarioModalOpen]);
+  }, [campaignModalOpen, evolutionModalOpen, handleCancelOrUndo, helpModalOpen, produceModalOpen, scenarioModalOpen]);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (e.button !== 0) return;
@@ -669,6 +691,7 @@ export function BlitzkriegGame() {
     setProduceModalOpen(false);
     setScenarioModalOpen(false);
     setCampaignModalOpen(false);
+    setEvolutionModalOpen(false);
     setAiBusy(false);
     rendererRef.current?.fitToState(next);
     sfx.turnStart();
@@ -717,6 +740,7 @@ export function BlitzkriegGame() {
     helpOpen: helpModalOpen,
     scenarioOpen: scenarioModalOpen,
     campaignOpen: campaignModalOpen,
+    evolutionOpen: evolutionModalOpen,
   });
 
   return (
@@ -761,6 +785,17 @@ export function BlitzkriegGame() {
           </span>
         </div>
         <div className="topbar-right">
+          <button
+            type="button"
+            className="cmd-btn"
+            disabled={aiBusy}
+            onClick={() => {
+              setEvolutionModalOpen(true);
+              sfx.cursor();
+            }}
+          >
+            兵器図鑑
+          </button>
           <button
             type="button"
             className="cmd-btn"
@@ -1248,6 +1283,10 @@ export function BlitzkriegGame() {
           onClose={() => setCampaignModalOpen(false)}
           onRestartCampaign={handleRestartCampaign}
         />
+      ) : null}
+
+      {modals.showEvolutionModal ? (
+        <EvolutionTreeModal onClose={() => setEvolutionModalOpen(false)} />
       ) : null}
 
       {modals.showHelpModal ? (
