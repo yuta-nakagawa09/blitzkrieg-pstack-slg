@@ -40,6 +40,10 @@ export const TILE_CHAR_MAP: Readonly<Record<string, TerrainType>> = {
   F: 'factory',
   A: 'airport',
   H: 'hq',
+  '~': 'sea',
+  s: 'coast',
+  P: 'port',
+  R: 'reef',
 };
 
 function appendLog(
@@ -635,6 +639,8 @@ export interface AirReturnStatus {
   distance: number | null;
   requiredFuel: number | null;
   onFriendlyAirport: boolean;
+  onFriendlyCarrier?: boolean;
+  returnSource?: 'airport' | 'carrier';
   warning: boolean;
   critical: boolean;
 }
@@ -654,12 +660,32 @@ export function getAirReturnStatus(
       distance: 0,
       requiredFuel: 0,
       onFriendlyAirport: true,
+      onFriendlyCarrier: false,
+      returnSource: 'airport',
       warning: false,
       critical: false,
     };
   }
 
+  for (const other of state.units) {
+    if (other.faction !== unit.faction || other.uid === unit.uid) continue;
+    if (!getUnitSpec(other.specId).canResupplyAir) continue;
+    if (hexDistance({ col: unit.col, row: unit.row }, { col: other.col, row: other.row }) <= 1) {
+      return {
+        nearestAirport: { col: other.col, row: other.row },
+        distance: 0,
+        requiredFuel: 0,
+        onFriendlyAirport: false,
+        onFriendlyCarrier: true,
+        returnSource: 'carrier',
+        warning: false,
+        critical: false,
+      };
+    }
+  }
+
   let nearestAirport: HexCoord | null = null;
+  let returnSource: 'airport' | 'carrier' = 'airport';
   let minDistance = Infinity;
   for (const t of state.tiles) {
     if (t.owner !== unit.faction || t.terrain !== 'airport') continue;
@@ -667,6 +693,21 @@ export function getAirReturnStatus(
     if (d < minDistance) {
       minDistance = d;
       nearestAirport = { col: t.col, row: t.row };
+      returnSource = 'airport';
+    }
+  }
+
+  for (const other of state.units) {
+    if (other.faction !== unit.faction || other.uid === unit.uid) continue;
+    if (!getUnitSpec(other.specId).canResupplyAir) continue;
+    const d = Math.max(
+      0,
+      hexDistance({ col: unit.col, row: unit.row }, { col: other.col, row: other.row }) - 1
+    );
+    if (d < minDistance) {
+      minDistance = d;
+      nearestAirport = { col: other.col, row: other.row };
+      returnSource = 'carrier';
     }
   }
 
@@ -676,6 +717,7 @@ export function getAirReturnStatus(
       distance: null,
       requiredFuel: null,
       onFriendlyAirport: false,
+      onFriendlyCarrier: false,
       warning: true,
       critical: true,
     };
@@ -694,6 +736,8 @@ export function getAirReturnStatus(
     distance: minDistance,
     requiredFuel,
     onFriendlyAirport: false,
+    onFriendlyCarrier: false,
+    returnSource,
     warning,
     critical,
   };
@@ -1005,6 +1049,11 @@ export function endTurn(state: GameState, rngFn: () => number = Math.random): Ga
     unitsProduced: { ...state.stats.unitsProduced },
   };
 
+  const friendlyCarriers = state.units.filter(
+    (u) => u.faction === nextFaction && Boolean(getUnitSpec(u.specId).canResupplyAir)
+  );
+  let carrierResuppliedCount = 0;
+
   for (const u of state.units) {
     if (u.faction !== nextFaction) {
       nextUnits.push(u);
@@ -1014,15 +1063,24 @@ export function endTurn(state: GameState, rngFn: () => number = Math.random): Ga
     const spec = getUnitSpec(u.specId);
     const tile = getTileAt({ ...state, tiles: nextTiles }, u.col, u.row);
     const onFriendlyAirport = tile?.owner === nextFaction && tile.terrain === 'airport';
+    const onFriendlyPort = tile?.owner === nextFaction && tile.terrain === 'port';
     const onFriendlyLandBase =
       tile?.owner === nextFaction &&
-      (tile.terrain === 'city' || tile.terrain === 'factory' || tile.terrain === 'hq');
+      (tile.terrain === 'city' ||
+        tile.terrain === 'factory' ||
+        tile.terrain === 'port' ||
+        tile.terrain === 'hq');
+    const adjacentFriendlyCarrier =
+      spec.domain === 'air' &&
+      friendlyCarriers.some(
+        (c) => hexDistance({ col: u.col, row: u.row }, { col: c.col, row: c.row }) <= 1
+      );
 
     let fuel = u.fuel;
     let ammo = [...u.ammo];
     let hp = u.hp;
 
-    if (spec.domain === 'air' && !onFriendlyAirport) {
+    if (spec.domain === 'air' && !onFriendlyAirport && !adjacentFriendlyCarrier) {
       fuel = Math.max(0, fuel - 1);
       if (fuel <= 0) {
         log = appendLog(log, nextTurn, nextFaction, `${spec.shortName}が燃料切れで墜落！`, 'alert');
@@ -1031,7 +1089,15 @@ export function endTurn(state: GameState, rngFn: () => number = Math.random): Ga
       }
     }
 
-    if ((spec.domain === 'land' && onFriendlyLandBase) || (spec.domain === 'air' && onFriendlyAirport)) {
+    if (
+      (spec.domain === 'land' && onFriendlyLandBase) ||
+      (spec.domain === 'air' && (onFriendlyAirport || adjacentFriendlyCarrier)) ||
+      (spec.domain === 'sea' && onFriendlyPort)
+    ) {
+      const neededSupply =
+        fuel < spec.maxFuel ||
+        spec.weapons.some((w, i) => (ammo[i] ?? 0) < w.maxAmmo) ||
+        hp < 10;
       fuel = spec.maxFuel;
       ammo = spec.weapons.map((w) => w.maxAmmo);
       if (hp < 10) {
@@ -1043,6 +1109,9 @@ export function endTurn(state: GameState, rngFn: () => number = Math.random): Ga
           factionFunds -= affordable * unitCost;
         }
       }
+      if (adjacentFriendlyCarrier && !onFriendlyAirport && neededSupply) {
+        carrierResuppliedCount += 1;
+      }
     }
 
     nextUnits.push({
@@ -1053,6 +1122,16 @@ export function endTurn(state: GameState, rngFn: () => number = Math.random): Ga
       hasMoved: false,
       hasActed: false,
     });
+  }
+
+  if (carrierResuppliedCount > 0) {
+    log = appendLog(
+      log,
+      nextTurn,
+      nextFaction,
+      `空母が隣接航空機${carrierResuppliedCount}部隊へ洋上補給・整備`,
+      'supply'
+    );
   }
 
   // Turn-start automatic adjacent resupply for friendly land units (supply trucks remain unacted)

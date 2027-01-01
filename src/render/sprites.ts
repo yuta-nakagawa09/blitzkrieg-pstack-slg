@@ -318,6 +318,101 @@ const MEDIUM_BOMBER_GRID: string[] = [
   '................',
 ];
 
+const DESTROYER_GRID: string[] = [
+  '................',
+  '................',
+  '................',
+  '.......o........',
+  '......oho..o....',
+  '.....obbo.obo...',
+  '....ohbbbobbo...',
+  '..ooobbbbbbbboo.',
+  '.ohbbbbbbbbbbtbo',
+  '.obbbbbbbbbbbbbo',
+  '.osssssssssssso.',
+  '..oooooooooooo..',
+  '.w..ww..ww..ww..',
+  '................',
+  '................',
+  '................',
+];
+
+const CRUISER_GRID: string[] = [
+  '................',
+  '................',
+  '.......o...o....',
+  '......oho..o....',
+  '.....obbboobo...',
+  '....ohbbbbbbbo..',
+  '.ooobbbbbbbtboo.',
+  'ohtbbbbbbbbbbtbo',
+  'obbbbbbbhhbbbbbo',
+  'osbbbbbbbbbbbbso',
+  'osssssssssssssso',
+  '.oooooooooooooo.',
+  '.w.ww.ww.ww.ww..',
+  '................',
+  '................',
+  '................',
+];
+
+const BATTLESHIP_GRID: string[] = [
+  '................',
+  '................',
+  '......ooo.......',
+  '.....ohbho..o...',
+  '....ohbbbboooo..',
+  '..ooobbbbbbbboo.',
+  '.ohtobbbbbbbttoo',
+  'ohttobbbbbbbttoo',
+  'obbbbbbbhhhbbbbo',
+  'osbbbbbbbbbbsbso',
+  'osssssssssssssso',
+  '.oooooooooooooo.',
+  'ww.www.ww.www.ww',
+  '................',
+  '................',
+  '................',
+];
+
+const SUBMARINE_GRID: string[] = [
+  '................',
+  '................',
+  '................',
+  '................',
+  '........o.......',
+  '........o.......',
+  '.......ooo......',
+  '......ohbbo.....',
+  '..oooobbbbbooo..',
+  '.ohbbbbbbbbbbbo.',
+  '.osbbsssssssbso.',
+  '..oooooooooooo..',
+  '..w..w...w..w...',
+  '................',
+  '................',
+  '................',
+];
+
+const CARRIER_GRID: string[] = [
+  '................',
+  '................',
+  '..........oo....',
+  '.........ohbo...',
+  '.........obbo...',
+  'oooooooooobbbooo',
+  'ohgwgwgwgwgwgwho',
+  'obbbbbbbbbbbbbbo',
+  'osbbbbbbbbbbbbso',
+  'osbbhbbhbbhbbbso',
+  'osssssssssssssso',
+  '.oooooooooooooo.',
+  '.w..ww..ww..ww..',
+  '................',
+  '................',
+  '................',
+];
+
 const PALETTES: Record<Faction, Record<string, string>> = {
   germany: {
     o: '#0c1624',
@@ -352,6 +447,11 @@ function resolveGrid(specId: string, category: UnitCategory): string[] {
   if (specId === 'all_churchill') return CHURCHILL_TANK_GRID;
   if (specId === 'ger_fw190' || specId === 'all_spitfire') return ADVANCED_FIGHTER_GRID;
   if (specId === 'ger_ju88') return MEDIUM_BOMBER_GRID;
+  if (specId === 'ger_dd' || specId === 'all_dd') return DESTROYER_GRID;
+  if (specId === 'ger_ca' || specId === 'all_ca') return CRUISER_GRID;
+  if (specId === 'ger_bb' || specId === 'all_bb') return BATTLESHIP_GRID;
+  if (specId === 'ger_sub' || specId === 'all_sub') return SUBMARINE_GRID;
+  if (specId === 'ger_cv' || specId === 'all_cv') return CARRIER_GRID;
   return SPRITE_GRIDS[category];
 }
 

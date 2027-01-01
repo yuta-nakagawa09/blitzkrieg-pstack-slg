@@ -60,6 +60,9 @@ export function UnitInfoCard({
         {spec.category === "recon" ? (
           <span className="recon-tag">偵察特化(視界{spec.vision})</span>
         ) : null}
+        {spec.isStealth ? <span className="stealth-tag">隠密潜航</span> : null}
+        {spec.canDetectStealth ? <span className="asw-tag">対潜探知(2)</span> : null}
+        {spec.canResupplyAir ? <span className="carrier-tag">洋上航空補給</span> : null}
         {showNoMoveFireTag ? <span className="no-move-fire-tag">移動後攻撃不可</span> : null}
         {airReturn?.critical ? (
           <span className="fuel-crit-tag">
@@ -105,8 +108,12 @@ export function UnitInfoCard({
         >
           {airReturn.onFriendlyAirport
             ? "最寄り空港: 駐機中（ターン開始時に自動補給）"
+            : airReturn.onFriendlyCarrier
+            ? "空母随伴中（ターン開始時に洋上自動補給・整備）"
             : airReturn.nearestAirport
-            ? `最寄り自軍空港: ${airReturn.distance}ヘックス / 帰還目安 燃料${airReturn.requiredFuel}（残${unit.fuel}）`
+            ? `${
+                airReturn.returnSource === "carrier" ? "最寄り味方空母" : "最寄り自軍空港"
+              }: ${airReturn.distance}ヘックス / 帰還目安 燃料${airReturn.requiredFuel}（残${unit.fuel}）`
             : `最寄り自軍空港: なし（空港占領が必要 / 残燃料${unit.fuel}）`}
         </div>
       ) : null}
@@ -132,7 +139,7 @@ export function UnitInfoCard({
                   </span>
                 </div>
                 <div className="weapon-powers">
-                  歩:{w.power.soft} 戦:{w.power.armor} 空:{w.power.air}
+                  歩:{w.power.soft} 戦:{w.power.armor} 空:{w.power.air} 艦:{w.power.ship}
                 </div>
               </div>
             );
@@ -143,7 +150,8 @@ export function UnitInfoCard({
       </div>
       {evolveTarget && spec.evolveXp !== undefined && spec.evolveCost !== undefined ? (
         <div className="evolve-note">
-          進化先: <strong>{evolveTarget.shortName}</strong>（XP {spec.evolveXp} / 資金 {spec.evolveCost} / {spec.domain === "air" ? "空港" : "工場"}）
+          進化先: <strong>{evolveTarget.shortName}</strong>（XP {spec.evolveXp} / 資金 {spec.evolveCost} /{" "}
+          {spec.domain === "air" ? "空港" : spec.domain === "sea" ? "港湾" : "工場"}）
           {canEvolveUnit(state, unit) ? <b> → 進化可能！</b> : null}
         </div>
       ) : null}

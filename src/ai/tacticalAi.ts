@@ -23,6 +23,41 @@ function findNearestObjective(state: GameState, unit: UnitInstance, faction: Fac
   let bestCoord: HexCoord | null = null;
   let bestScore = Infinity;
 
+  if (spec.domain === 'sea') {
+    for (const tile of state.tiles) {
+      if (tile.terrain !== 'port' || tile.owner === faction) continue;
+      const dist = hexDistance({ col: unit.col, row: unit.row }, { col: tile.col, row: tile.row });
+      const priority = dist * 0.85;
+      if (priority < bestScore) {
+        bestScore = priority;
+        bestCoord = { col: tile.col, row: tile.row };
+      }
+    }
+    for (const other of state.units) {
+      if (other.faction !== enemy) continue;
+      if (state.fogOfWar && !isUnitVisible(state, other, faction)) continue;
+      const otherSpec = getUnitSpec(other.specId);
+      const otherTile = getTileAt(state, other.col, other.row);
+      const nearSea =
+        otherSpec.domain === 'sea' ||
+        otherTile?.terrain === 'coast' ||
+        otherTile?.terrain === 'port' ||
+        state.tiles.some(
+          (t) =>
+            (t.terrain === 'sea' || t.terrain === 'coast' || t.terrain === 'port') &&
+            hexDistance({ col: t.col, row: t.row }, { col: other.col, row: other.row }) <= 3
+        );
+      if (!nearSea) continue;
+      const dist = hexDistance({ col: unit.col, row: unit.row }, { col: other.col, row: other.row });
+      const priority = otherSpec.domain === 'sea' ? dist * 0.75 : dist * 0.9;
+      if (priority < bestScore) {
+        bestScore = priority;
+        bestCoord = { col: other.col, row: other.row };
+      }
+    }
+    return bestCoord;
+  }
+
   for (const tile of state.tiles) {
     const tSpec = getTerrainSpec(tile.terrain);
     if (!tSpec.capturable) continue;
@@ -71,7 +106,12 @@ function findNearestFriendlyBase(state: GameState, unit: UnitInstance): HexTile 
     const ok =
       spec.domain === 'air'
         ? tile.terrain === 'airport'
-        : tile.terrain === 'city' || tile.terrain === 'factory' || tile.terrain === 'hq';
+        : spec.domain === 'sea'
+        ? tile.terrain === 'port'
+        : tile.terrain === 'city' ||
+          tile.terrain === 'factory' ||
+          tile.terrain === 'port' ||
+          tile.terrain === 'hq';
     if (!ok) continue;
     const d = hexDistance({ col: unit.col, row: unit.row }, { col: tile.col, row: tile.row });
     if (d < bestAnyDist) {
@@ -85,6 +125,26 @@ function findNearestFriendlyBase(state: GameState, unit: UnitInstance): HexTile 
       bestUnoccupied = tile;
     }
   }
+
+  if (spec.domain === 'air') {
+    for (const other of state.units) {
+      if (other.faction !== unit.faction || other.uid === unit.uid) continue;
+      if (!getUnitSpec(other.specId).canResupplyAir) continue;
+      const neighbors = getNeighbors(other.col, other.row, state.width, state.height);
+      for (const n of neighbors) {
+        const nt = getTileAt(state, n.col, n.row);
+        if (!nt) continue;
+        const occ = getUnitAt(state, nt.col, nt.row);
+        if (occ && occ.uid !== unit.uid) continue;
+        const d = hexDistance({ col: unit.col, row: unit.row }, { col: nt.col, row: nt.row });
+        if (d < bestUnoccupiedDist) {
+          bestUnoccupiedDist = d;
+          bestUnoccupied = nt;
+        }
+      }
+    }
+  }
+
   return bestUnoccupied ?? (spec.domain === 'air' ? bestAny : null);
 }
 
@@ -344,6 +404,37 @@ function planProduction(state: GameState, faction: Faction): AiAction | null {
       if (chosen) {
         return { type: 'produce', specId: chosen, col: fac.col, row: fac.row };
       }
+    } else if (producesDomain === 'sea') {
+      const options = getProducibleUnits(faction, fac.terrain);
+      const canBuy = (id: string) => options.some((o) => o.id === id && o.cost <= funds);
+      const ddId = isAllies ? 'all_dd' : 'ger_dd';
+      const subId = isAllies ? 'all_sub' : 'ger_sub';
+      const caId = isAllies ? 'all_ca' : 'ger_ca';
+      const bbId = isAllies ? 'all_bb' : 'ger_bb';
+      const cvId = isAllies ? 'all_cv' : 'ger_cv';
+      const friendlyDdCount = friendlyUnits.filter((u) => u.specId === ddId).length;
+      const friendlySubCount = friendlyUnits.filter((u) => u.specId === subId).length;
+      const friendlyCvCount = friendlyUnits.filter((u) => u.specId === cvId).length;
+      const enemySubCount = enemyUnits.filter((u) => getUnitSpec(u.specId).isStealth).length;
+
+      let chosen: string | null = null;
+      if ((friendlyDdCount < 2 || (enemySubCount > 0 && friendlyDdCount < 3)) && canBuy(ddId)) {
+        chosen = ddId;
+      } else if (friendlySubCount < 2 && canBuy(subId)) {
+        chosen = subId;
+      } else if (friendlyCvCount === 0 && funds >= 1800 && canBuy(cvId)) {
+        chosen = cvId;
+      } else if (funds >= 1900 && canBuy(bbId)) {
+        chosen = bbId;
+      } else if (canBuy(caId)) {
+        chosen = caId;
+      } else if (canBuy(ddId)) {
+        chosen = ddId;
+      }
+
+      if (chosen) {
+        return { type: 'produce', specId: chosen, col: fac.col, row: fac.row };
+      }
     }
   }
 
@@ -370,11 +461,13 @@ export function planNextAiAction(state: GameState): AiAction {
           ? 2
           : c === 'bomber'
           ? 3
-          : c === 'aa'
+          : c === 'naval'
           ? 4
-          : c === 'armor'
+          : c === 'aa'
           ? 5
-          : 6;
+          : c === 'armor'
+          ? 6
+          : 7;
       return prio(sa.category) - prio(sb.category) || hexKey(a.col, a.row).localeCompare(hexKey(b.col, b.row));
     });
 

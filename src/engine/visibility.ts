@@ -16,6 +16,7 @@ export const CONCEALING_TERRAINS: ReadonlySet<TerrainType> = new Set([
   'forest',
   'city',
   'mountain',
+  'reef',
 ]);
 
 export function isConcealingTerrain(terrain: TerrainType): boolean {
@@ -24,6 +25,14 @@ export function isConcealingTerrain(terrain: TerrainType): boolean {
 
 export function isReconUnit(spec: UnitSpec): boolean {
   return spec.category === 'recon';
+}
+
+export function isStealthUnit(spec: UnitSpec): boolean {
+  return Boolean(spec.isStealth);
+}
+
+export function canDetectStealthUnit(spec: UnitSpec): boolean {
+  return Boolean(spec.canDetectStealth);
 }
 
 export function getUnitVisionRadius(
@@ -43,10 +52,15 @@ function findTile(state: GameState, col: number, row: number): HexTile | undefin
 
 export function isUnitConcealedTerrain(state: GameState, unit: UnitInstance): boolean {
   const spec = getUnitSpec(unit.specId);
-  if (spec.domain !== 'land') return false;
   const tile = findTile(state, unit.col, unit.row);
   if (!tile) return false;
-  return isConcealingTerrain(tile.terrain);
+  if (spec.domain === 'land') {
+    return tile.terrain === 'forest' || tile.terrain === 'city' || tile.terrain === 'mountain';
+  }
+  if (spec.domain === 'sea') {
+    return tile.terrain === 'reef';
+  }
+  return false;
 }
 
 export function canObserverDetectUnit(
@@ -55,14 +69,18 @@ export function canObserverDetectUnit(
   target: UnitInstance
 ): boolean {
   const obsSpec = getUnitSpec(observer.specId);
+  const targetSpec = getUnitSpec(target.specId);
   const radius = getUnitVisionRadius(obsSpec, state.weather, state.timeOfDay);
   const dist = hexDistance(
     { col: observer.col, row: observer.row },
     { col: target.col, row: target.row }
   );
   if (dist > radius) return false;
+  if (isStealthUnit(targetSpec)) {
+    return dist <= 1 || (canDetectStealthUnit(obsSpec) && dist <= 2);
+  }
   if (isUnitConcealedTerrain(state, target)) {
-    return isReconUnit(obsSpec) || dist <= 2;
+    return isReconUnit(obsSpec) || canDetectStealthUnit(obsSpec) || dist <= 2;
   }
   return true;
 }
@@ -90,6 +108,7 @@ export function computeVisibleHexes(state: GameState, faction: Faction): Set<str
       tile.terrain === 'city' ||
       tile.terrain === 'factory' ||
       tile.terrain === 'airport' ||
+      tile.terrain === 'port' ||
       tile.terrain === 'hq'
     ) {
       for (let row = 0; row < state.height; row++) {
@@ -121,13 +140,15 @@ export function isUnitVisible(
     }
   }
 
-  const baseRadius = state.timeOfDay === 'night' ? 1 : 2;
+  const targetIsStealth = isStealthUnit(getUnitSpec(unit.specId));
+  const baseRadius = targetIsStealth ? 1 : state.timeOfDay === 'night' ? 1 : 2;
   for (const tile of state.tiles) {
     if (tile.owner !== viewerFaction) continue;
     if (
       tile.terrain === 'city' ||
       tile.terrain === 'factory' ||
       tile.terrain === 'airport' ||
+      tile.terrain === 'port' ||
       tile.terrain === 'hq'
     ) {
       if (hexDistance({ col: tile.col, row: tile.row }, { col: unit.col, row: unit.row }) <= baseRadius) {

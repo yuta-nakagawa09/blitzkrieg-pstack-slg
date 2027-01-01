@@ -15,21 +15,22 @@ describe('API route handlers', () => {
     };
     expect(body.status).toBe('ok');
     expect(body.app).toBe('blitzkrieg-pstack-slg');
-    expect(body.scenariosCount).toBe(4);
-    expect(body.unitSpecsCount).toBe(25);
-    expect(body.terrainsCount).toBe(10);
+    expect(body.scenariosCount).toBe(5);
+    expect(body.unitSpecsCount).toBe(35);
+    expect(body.terrainsCount).toBe(14);
   });
 
-  it('GET /api/scenarios lists all 4 scenarios and returns detail by valid id', async () => {
+  it('GET /api/scenarios lists all 5 scenarios and returns detail by valid id', async () => {
     const listRes = getScenarios(new Request('http://localhost/api/scenarios'));
     expect(listRes.status).toBe(200);
     const listBody = (await listRes.json()) as { count: number; scenarios: Array<{ id: string }> };
-    expect(listBody.count).toBe(4);
+    expect(listBody.count).toBe(5);
     expect(listBody.scenarios.map((s) => s.id)).toEqual([
       'poland_1939',
       'low_countries_1940',
       'ardennes_1940',
       'dunkirk_1940',
+      'norway_1940',
     ]);
 
     const detailRes = getScenarios(new Request('http://localhost/api/scenarios?id=low_countries_1940'));

@@ -5,13 +5,13 @@ import { UNITS } from '@/data/units';
 import { validateGameData, validateUnitEvolutionChains } from '@/lib/game-schema';
 
 describe('validateGameData structural invariants', () => {
-  it('passes for real terrains, units, and all 4 scenarios', () => {
+  it('passes for real terrains, units, and all 5 scenarios', () => {
     const summary = validateGameData();
     expect(summary.status).toBe('ok');
-    expect(summary.terrainsCount).toBe(10);
-    expect(summary.unitSpecsCount).toBe(25);
-    expect(summary.scenariosCount).toBe(4);
-    expect(summary.totalUnitsPlaced).toBe(17 + 19 + 19 + 20);
+    expect(summary.terrainsCount).toBe(14);
+    expect(summary.unitSpecsCount).toBe(35);
+    expect(summary.scenariosCount).toBe(5);
+    expect(summary.totalUnitsPlaced).toBe(17 + 19 + 19 + 20 + 23);
   });
 
   it('rejects overlapping unit placements', () => {

@@ -195,6 +195,7 @@ export class MapCanvasRenderer {
               nt.terrain === 'bridge' ||
               nt.terrain === 'city' ||
               nt.terrain === 'factory' ||
+              nt.terrain === 'port' ||
               nt.terrain === 'hq')
           ) {
             const np = hexToPixel(n.col, n.row, r, this.originX, this.originY);
@@ -346,6 +347,85 @@ export class MapCanvasRenderer {
         this.drawFactionFlag(cx + r * 0.08, cy + r * 0.02, tile.owner, r * 1.15);
         break;
       }
+      case 'sea': {
+        ctx.strokeStyle = '#3b7aa8';
+        ctx.lineWidth = 1.6;
+        const shift = (seed % 4) - 2;
+        ctx.beginPath();
+        ctx.moveTo(cx - r * 0.42, cy - r * 0.14 + shift);
+        ctx.lineTo(cx - r * 0.16, cy - r * 0.22 + shift);
+        ctx.lineTo(cx + r * 0.12, cy - r * 0.12 + shift);
+        ctx.stroke();
+        ctx.strokeStyle = '#72b6df';
+        ctx.beginPath();
+        ctx.moveTo(cx - r * 0.18, cy + r * 0.22 - shift * 0.5);
+        ctx.lineTo(cx + r * 0.1, cy + r * 0.15 - shift * 0.5);
+        ctx.lineTo(cx + r * 0.36, cy + r * 0.24 - shift * 0.5);
+        ctx.stroke();
+        break;
+      }
+      case 'coast': {
+        ctx.fillStyle = '#cbb987';
+        ctx.beginPath();
+        ctx.arc(cx, cy + r * 0.14, r * 0.54, Math.PI, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#8fd0da';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(cx - r * 0.44, cy + r * 0.18);
+        ctx.lineTo(cx - r * 0.12, cy + r * 0.12);
+        ctx.lineTo(cx + r * 0.2, cy + r * 0.2);
+        ctx.lineTo(cx + r * 0.44, cy + r * 0.14);
+        ctx.stroke();
+        break;
+      }
+      case 'port': {
+        ctx.fillStyle = '#85837a';
+        ctx.fillRect(cx - r * 0.48, cy - r * 0.02, r * 0.96, r * 0.22);
+        ctx.fillRect(cx - r * 0.12, cy + r * 0.16, r * 0.24, r * 0.28);
+        ctx.fillStyle = '#665c4e';
+        ctx.fillRect(cx - r * 0.42, cy - r * 0.28, r * 0.32, r * 0.26);
+        ctx.fillStyle = '#d6b35e';
+        ctx.fillRect(cx + r * 0.1, cy - r * 0.34, r * 0.06, r * 0.32);
+        ctx.fillRect(cx + r * 0.1, cy - r * 0.34, r * 0.28, r * 0.06);
+        ctx.strokeStyle = '#72b6df';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(cx - r * 0.42, cy + r * 0.32);
+        ctx.lineTo(cx - r * 0.2, cy + r * 0.28);
+        ctx.moveTo(cx + r * 0.18, cy + r * 0.32);
+        ctx.lineTo(cx + r * 0.4, cy + r * 0.28);
+        ctx.stroke();
+        this.drawFactionFlag(
+          cx + r * 0.24,
+          cy + r * 0.08,
+          tile.owner,
+          r,
+          tile.owner !== null && tile.owner === tile.initialOwner
+        );
+        break;
+      }
+      case 'reef': {
+        ctx.fillStyle = '#4c5458';
+        ctx.beginPath();
+        ctx.moveTo(cx - r * 0.32, cy + r * 0.18);
+        ctx.lineTo(cx - r * 0.14, cy - r * 0.18);
+        ctx.lineTo(cx + r * 0.08, cy + r * 0.18);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#6e777a';
+        ctx.beginPath();
+        ctx.moveTo(cx - r * 0.02, cy + r * 0.22);
+        ctx.lineTo(cx + r * 0.18, cy - r * 0.08);
+        ctx.lineTo(cx + r * 0.36, cy + r * 0.22);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#dff2fa';
+        ctx.fillRect(cx - r * 0.38, cy + r * 0.18, r * 0.24, 2);
+        ctx.fillRect(cx + r * 0.08, cy + r * 0.22, r * 0.28, 2);
+        ctx.fillRect(cx - r * 0.12, cy - r * 0.02, r * 0.14, 2);
+        break;
+      }
     }
 
     if (tile.maxCapture > 0 && tile.captureProgress < tile.maxCapture) {
@@ -380,6 +460,14 @@ export class MapCanvasRenderer {
         return '#6d7a69';
       case 'hq':
         return tile.owner === 'germany' ? '#4d6d8f' : '#8f4f4b';
+      case 'sea':
+        return '#1e4d73';
+      case 'coast':
+        return '#4b8a99';
+      case 'port':
+        return '#2c6288';
+      case 'reef':
+        return '#1b4568';
     }
   }
 

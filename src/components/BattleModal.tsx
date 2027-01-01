@@ -28,11 +28,66 @@ function drawTerrainBg(
   ctx.fillRect(x + 40, 14, 28, 10);
   ctx.fillRect(x + 150, 32, 46, 10);
 
+  const isWater = terrain === "sea" || terrain === "coast" || terrain === "port" || terrain === "reef";
+
   if (isAir) {
-    ctx.fillStyle = "#536b43";
-    ctx.fillRect(x, h * 0.72, w, h * 0.28);
-    ctx.fillStyle = "#405837";
-    ctx.fillRect(x, h * 0.84, w, h * 0.16);
+    if (isWater) {
+      ctx.fillStyle = "#1c4b72";
+      ctx.fillRect(x, h * 0.72, w, h * 0.28);
+      ctx.fillStyle = "#153b5c";
+      ctx.fillRect(x, h * 0.84, w, h * 0.16);
+      ctx.fillStyle = "rgba(218, 240, 252, 0.55)";
+      for (let i = 10; i < w - 16; i += 38) {
+        ctx.fillRect(x + i, h * 0.78, 18, 2);
+        ctx.fillRect(x + i + 12, h * 0.9, 14, 2);
+      }
+    } else {
+      ctx.fillStyle = "#536b43";
+      ctx.fillRect(x, h * 0.72, w, h * 0.28);
+      ctx.fillStyle = "#405837";
+      ctx.fillRect(x, h * 0.84, w, h * 0.16);
+    }
+    return;
+  }
+
+  if (isWater) {
+    ctx.fillStyle = "#28618a";
+    ctx.fillRect(x, h * 0.52, w, h * 0.12);
+    ctx.fillStyle = "#1a4569";
+    ctx.fillRect(x, h * 0.58, w, h * 0.42);
+    ctx.fillStyle = "#76b9df";
+    for (let i = 8; i < w - 16; i += 32) {
+      ctx.fillRect(x + i, h * 0.64, 16, 2);
+      ctx.fillRect(x + i + 10, h * 0.78, 14, 2);
+      ctx.fillRect(x + i + 4, h * 0.9, 18, 2);
+    }
+    if (terrain === "coast") {
+      ctx.fillStyle = "#c9b681";
+      ctx.fillRect(x, h * 0.52, w, h * 0.08);
+      ctx.fillStyle = "#dff2fa";
+      ctx.fillRect(x, h * 0.6, w, 2);
+    } else if (terrain === "reef") {
+      ctx.fillStyle = "#4c5458";
+      for (let i = 18; i < w - 24; i += 54) {
+        ctx.beginPath();
+        ctx.moveTo(x + i, h * 0.56);
+        ctx.lineTo(x + i + 14, h * 0.44);
+        ctx.lineTo(x + i + 28, h * 0.58);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = "#dff2fa";
+        ctx.fillRect(x + i - 2, h * 0.58, 32, 2);
+        ctx.fillStyle = "#4c5458";
+      }
+    } else if (terrain === "port") {
+      ctx.fillStyle = "#7f7c73";
+      ctx.fillRect(x, h * 0.48, w, h * 0.12);
+      ctx.fillStyle = "#5a5144";
+      ctx.fillRect(x + 22, h * 0.36, 36, h * 0.16);
+      ctx.fillStyle = "#d6b35e";
+      ctx.fillRect(x + w - 58, h * 0.3, 4, h * 0.22);
+      ctx.fillRect(x + w - 58, h * 0.3, 28, 3);
+    }
     return;
   }
 

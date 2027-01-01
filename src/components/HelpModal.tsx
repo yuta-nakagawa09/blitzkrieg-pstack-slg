@@ -53,13 +53,16 @@ export function HelpModal({ onClose }: HelpModalProps) {
             <h3>3. 生産・合流・補給・空港</h3>
             <ul>
               <li>
-                <strong>生産</strong>：<strong>初期から所有している生産拠点</strong>（金枠の旗・<span className="facility-tag home">生産可（初期拠点）</span>）の空きマスをクリックすると生産モーダルが開きます。占領した中立・敵の工場／空港／将来の港は <strong>補給・修理・収入専用</strong> となり生産はできません。
+                <strong>生産</strong>：<strong>初期から所有している生産拠点</strong>（金枠の旗・<span className="facility-tag home">生産可（初期拠点）</span>）の空きマスをクリックすると生産モーダルが開きます。占領した中立・敵の工場／空港／港湾は <strong>補給・修理・収入専用</strong> となり生産はできません。
               </li>
               <li>
                 <strong>部隊合流</strong>：同一種別の味方で戦力が <code>10</code> 未満の部隊（緑枠 <strong>「合流」</strong>）をクリック、または隣接時の「合流」ボタンで戦力を加算できます。合計が <code>10</code> を超える場合は合流先が <code>10</code> になり、<strong>合流前の部隊は余剰戦力のまま残ります</strong>（行動済 <code>E</code>）。
               </li>
               <li>
-                <strong>補給・航空燃料</strong>：自軍拠点または隣接の <strong>オペル補給車</strong> で陸軍の燃料・弾薬を回復します。航空機は各マップの <strong>味方空港（中立の前線空港も歩兵で占領可能）</strong> 上で全回復します。空中での毎ターン消費は <code>1</code>、残量 30% 以下で <span className="fuel-warn-tag">燃料警戒</span> が表示されます。
+                <strong>補給・航空燃料</strong>：自軍拠点または隣接の <strong>オペル補給車</strong> で陸軍の燃料・弾薬を回復します。航空機は各マップの <strong>味方空港（中立の前線空港も歩兵で占領可能）</strong> 上、または <strong>味方空母の隣接マス</strong> で全回復します。空中での毎ターン消費は <code>1</code>、残量 30% 以下で <span className="fuel-warn-tag">燃料警戒</span> が表示されます。
+              </li>
+              <li>
+                <strong>海軍作戦</strong>：<strong>戦艦</strong>は射程 <code>2〜4</code> の艦砲射撃が可能（移動後攻撃不可）。<strong>潜水艦</strong>は隠密潜航で通常索敵からは隣接時のみ発見され、<strong>駆逐艦</strong>は距離 <code>2</code> まで対潜探知できます。
               </li>
               <li>
                 <strong>進化</strong>：規定 XP を貯めた II号/III号戦車を自軍工場で待機させると「機種転換（進化）」で上位戦車へ昇格できます。

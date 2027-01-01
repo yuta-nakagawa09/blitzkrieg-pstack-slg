@@ -809,6 +809,39 @@ body {
   padding: 1px 6px;
 }
 
+.stealth-tag {
+  display: inline-flex;
+  align-items: center;
+  background: #1d263b;
+  border: 1px solid #7aa2f7;
+  color: #c8d9ff;
+  font-size: 10px;
+  font-weight: 800;
+  padding: 1px 6px;
+}
+
+.asw-tag {
+  display: inline-flex;
+  align-items: center;
+  background: #123344;
+  border: 1px solid #5bc0eb;
+  color: #c4edff;
+  font-size: 10px;
+  font-weight: 800;
+  padding: 1px 6px;
+}
+
+.carrier-tag {
+  display: inline-flex;
+  align-items: center;
+  background: #233329;
+  border: 1px solid #68d391;
+  color: #c6f6d5;
+  font-size: 10px;
+  font-weight: 800;
+  padding: 1px 6px;
+}
+
 .no-move-fire-tag {
   display: inline-flex;
   align-items: center;
