@@ -103,7 +103,7 @@ export function UnitInfoCard({
       </div>
       {evolveTarget && spec.evolveXp !== undefined && spec.evolveCost !== undefined ? (
         <div className="evolve-note">
-          進化先: <strong>{evolveTarget.shortName}</strong>（XP {spec.evolveXp} / 資金 {spec.evolveCost} / 工場）
+          進化先: <strong>{evolveTarget.shortName}</strong>（XP {spec.evolveXp} / 資金 {spec.evolveCost} / {spec.domain === "air" ? "空港" : "工場"}）
           {canEvolveUnit(state, unit) ? <b> → 進化可能！</b> : null}
         </div>
       ) : null}
